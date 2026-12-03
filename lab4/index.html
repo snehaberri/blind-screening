@@ -154,18 +154,38 @@
 
           <div class="form-actions field-full">
             <button type="submit" class="btn btn-primary" id="save-entry-btn">Save Entry</button>
+            <button type="button" class="btn btn-sm" id="cancel-edit-btn" hidden>Cancel Edit</button>
             <button type="button" class="btn btn-sm" id="clear-draft-btn">Discard Draft</button>
             <span id="entry-status" class="muted-text" role="status" aria-live="polite"></span>
           </div>
+          <input type="hidden" id="editing-entry-id" value="" />
         </form>
 
         <div class="info-box" id="session-meta-box">
           <strong>Tab Session State (Session Storage):</strong>
           <span id="session-count-label">Entries added this tab: 0</span>
-          &bull;
-          <label>
-            Tab list filter:
-            <select id="session-filter-category" class="input input-inline">
+        </div>
+      </section>
+
+      <!-- Task 5: IndexedDB Store, IDBKeyRange Query & P3 Stress-Test (6,100 records) -->
+      <section class="panel" aria-labelledby="idb-heading">
+        <div class="panel-head">
+          <h2 id="idb-heading">Stored Field Entries (IndexedDB <code>hr_211</code> v2)</h2>
+          <span id="idb-count-badge" class="badge badge-muted">0 records</span>
+        </div>
+
+        <div class="form-actions">
+          <button type="button" class="btn btn-sm btn-accent" id="generate-test-btn">
+            Generate Test Data (6,100 records)
+          </button>
+          <button type="button" class="btn btn-sm" id="clear-all-btn">Clear All Records</button>
+          <span id="idb-benchmark-msg" class="muted-text" role="status" aria-live="polite"></span>
+        </div>
+
+        <div class="filter-bar">
+          <label class="field">
+            <span>Filter by Category (<code>by_category</code>)</span>
+            <select id="session-filter-category" class="input">
               <option value="ALL">All categories</option>
               <option value="Engineering">Engineering</option>
               <option value="Data &amp; AI">Data &amp; AI</option>
@@ -173,7 +193,35 @@
               <option value="Operations">Operations</option>
             </select>
           </label>
+          <label class="field">
+            <span>From Date (<code>IDBKeyRange</code>)</span>
+            <input type="date" id="filter-date-from" class="input" />
+          </label>
+          <label class="field">
+            <span>To Date (<code>by_timestamp</code>)</span>
+            <input type="date" id="filter-date-to" class="input" />
+          </label>
+          <div class="form-actions">
+            <button type="button" class="btn btn-sm btn-primary" id="apply-idb-query-btn">Query Index</button>
+            <button type="button" class="btn btn-sm" id="reset-idb-query-btn">Reset</button>
+          </div>
         </div>
+
+        <div class="table-wrap">
+          <table class="entries-table">
+            <thead>
+              <tr>
+                <th>Time &amp; Track</th>
+                <th>Score</th>
+                <th>Location</th>
+                <th>Notes &amp; Sync</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="entries-tbody"></tbody>
+          </table>
+        </div>
+        <p id="entries-empty-msg" class="muted-text">No stored entries yet. Save an entry or generate P3 test data.</p>
       </section>
     </div>
 

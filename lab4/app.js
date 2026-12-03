@@ -1,20 +1,27 @@
 /**
- * HR Field Companion (R = 211) — Tasks 1–4:
- * App Shell, Service Worker, Local Storage Settings, Session Storage Autosave (K = 5s), and Geolocation
+ * HR Field Companion (R = 211) — Tasks 1–5:
+ * App Shell, Service Worker, Local Storage Settings, Session Storage Autosave (K = 5s),
+ * Geolocation, and IndexedDB (hr_211 v2, CRUD, IDBKeyRange queries, P3 = 6,100 records)
  */
 (() => {
   const SETTINGS_KEY = "hr_field_settings_211";
   const DRAFT_KEY = "hr_field_draft_211";
   const SESSION_COUNT_KEY = "hr_field_session_count_211";
   const SESSION_FILTER_KEY = "hr_field_session_filter_211";
-  const AUTOSAVE_INTERVAL_MS = 5000; // P6 (R = 211): K = 2 + (211 mod 4) = 5s
+  const AUTOSAVE_INTERVAL_MS = 5000; // P6: K = 2 + (211 mod 4) = 5s
 
-  // High accuracy distinguishes campus booths/halls; 10s timeout avoids indoor hang; 60s maxAge speeds consecutive logs
+  const DB_NAME = "hr_211"; // P4: <domain>_<R>
+  const DB_VERSION = 2;
+  const STORE_NAME = "entries";
+  const P3_SYNTHETIC_COUNT = 6100; // P3: 5000 + 100 * (211 mod 50) = 6100
+
   const GEO_OPTIONS = {
     enableHighAccuracy: true,
     timeout: 10000,
     maximumAge: 60000,
   };
+
+  const CATEGORIES = ["Engineering", "Data & AI", "Product & Design", "Operations"];
 
   const DEFAULT_SETTINGS = {
     recruiterName: "Field Screener",
@@ -33,11 +40,12 @@
   const networkBadge = document.getElementById("network-badge");
   const swBadge = document.getElementById("sw-badge");
   const installBtn = document.getElementById("install-btn");
+  const storageEstimateEl = document.getElementById("storage-estimate");
+
   const settingsForm = document.getElementById("settings-form");
   const resetSettingsBtn = document.getElementById("reset-settings-btn");
   const settingsStatus = document.getElementById("settings-status");
   const settingsSummary = document.getElementById("settings-preview-summary");
-
   const settingRecruiter = document.getElementById("setting-recruiter");
   const settingDefaultCategory = document.getElementById("setting-default-category");
   const settingThreshold = document.getElementById("setting-threshold");
@@ -52,6 +60,9 @@
   const entryLng = document.getElementById("entry-lng");
   const entryAcc = document.getElementById("entry-acc");
   const entryLocStatus = document.getElementById("entry-loc-status");
+  const editingEntryIdInput = document.getElementById("editing-entry-id");
+  const saveEntryBtn = document.getElementById("save-entry-btn");
+  const cancelEditBtn = document.getElementById("cancel-edit-btn");
 
   const captureGeoBtn = document.getElementById("capture-geo-btn");
   const watchGeoBtn = document.getElementById("watch-geo-btn");
@@ -64,11 +75,302 @@
   const sessionCountLabel = document.getElementById("session-count-label");
   const sessionFilterSelect = document.getElementById("session-filter-category");
   const entryStatus = document.getElementById("entry-status");
+
+  const idbCountBadge = document.getElementById("idb-count-badge");
+  const generateTestBtn = document.getElementById("generate-test-btn");
+  const clearAllBtn = document.getElementById("clear-all-btn");
+  const idbBenchmarkMsg = document.getElementById("idb-benchmark-msg");
+  const filterDateFrom = document.getElementById("filter-date-from");
+  const filterDateTo = document.getElementById("filter-date-to");
+  const applyIdbQueryBtn = document.getElementById("apply-idb-query-btn");
+  const resetIdbQueryBtn = document.getElementById("reset-idb-query-btn");
+  const entriesTbody = document.getElementById("entries-tbody");
+  const entriesEmptyMsg = document.getElementById("entries-empty-msg");
+
   const canvas = document.getElementById("analysis-canvas");
 
   let currentSettings = loadSettings();
   let deferredPrompt = null;
   let watchId = null;
+  let lastKnownCoords = { latitude: 12.971599, longitude: 77.594566 };
+  let dbPromise = null;
+
+  /* ---------------- Task 5: Custom Promise Wrapper around IndexedDB (hr_211 v2) ---------------- */
+  function promisifyRequest(request) {
+    return new Promise((resolve, reject) => {
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error || new Error("IndexedDB request failed"));
+    });
+  }
+
+  function promisifyTransaction(tx) {
+    return new Promise((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error || new Error("IndexedDB transaction failed"));
+      tx.onabort = () => reject(tx.error || new Error("IndexedDB transaction aborted"));
+    });
+  }
+
+  function openDatabase() {
+    if (dbPromise) return dbPromise;
+    dbPromise = new Promise((resolve, reject) => {
+      const req = indexedDB.open(DB_NAME, DB_VERSION);
+
+      req.onupgradeneeded = (event) => {
+        const db = req.result;
+        const tx = req.transaction;
+        let store;
+
+        if (event.oldVersion < 1) {
+          store = db.createObjectStore(STORE_NAME, { keyPath: "id" });
+          // P4 (R = 211 is odd): required timestamp index + category index
+          store.createIndex("by_timestamp", "timestamp", { unique: false });
+          store.createIndex("by_category", "category", { unique: false });
+        } else {
+          store = tx.objectStore(STORE_NAME);
+        }
+
+        // Version 2 migration: add syncStatus & rubricScore indexes and backfill existing rows
+        if (event.oldVersion < 2) {
+          if (!store.indexNames.contains("by_syncStatus")) {
+            store.createIndex("by_syncStatus", "syncStatus", { unique: false });
+          }
+          if (!store.indexNames.contains("by_score")) {
+            store.createIndex("by_score", "rubricScore", { unique: false });
+          }
+          store.openCursor().onsuccess = (cursorEvt) => {
+            const cursor = cursorEvt.target.result;
+            if (!cursor) return;
+            const record = cursor.value;
+            if (!record.syncStatus) {
+              record.syncStatus = "synced";
+              cursor.update(record);
+            }
+            cursor.continue();
+          };
+        }
+      };
+
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error || new Error("Failed to open IndexedDB hr_211"));
+    });
+    return dbPromise;
+  }
+
+  async function dbPutEntry(entry) {
+    const db = await openDatabase();
+    const tx = db.transaction(STORE_NAME, "readwrite");
+    tx.objectStore(STORE_NAME).put(entry);
+    await promisifyTransaction(tx);
+  }
+
+  async function dbDeleteEntry(id) {
+    const db = await openDatabase();
+    const tx = db.transaction(STORE_NAME, "readwrite");
+    tx.objectStore(STORE_NAME).delete(id);
+    await promisifyTransaction(tx);
+  }
+
+  async function dbGetEntry(id) {
+    const db = await openDatabase();
+    const tx = db.transaction(STORE_NAME, "readonly");
+    return promisifyRequest(tx.objectStore(STORE_NAME).get(id));
+  }
+
+  async function dbClearAll() {
+    const db = await openDatabase();
+    const tx = db.transaction(STORE_NAME, "readwrite");
+    tx.objectStore(STORE_NAME).clear();
+    await promisifyTransaction(tx);
+  }
+
+  async function dbCountAll() {
+    const db = await openDatabase();
+    const tx = db.transaction(STORE_NAME, "readonly");
+    return promisifyRequest(tx.objectStore(STORE_NAME).count());
+  }
+
+  /**
+   * Queries IndexedDB using IDBKeyRange on by_timestamp or by_category index.
+   */
+  async function dbQueryEntries({ category = "ALL", dateFrom = "", dateTo = "" } = {}) {
+    const db = await openDatabase();
+    const tx = db.transaction(STORE_NAME, "readonly");
+    const store = tx.objectStore(STORE_NAME);
+
+    let rows = [];
+    if (dateFrom || dateTo) {
+      const lower = dateFrom ? new Date(`${dateFrom}T00:00:00`).getTime() : 0;
+      const upper = dateTo ? new Date(`${dateTo}T23:59:59.999`).getTime() : Number.MAX_SAFE_INTEGER;
+      const range = IDBKeyRange.bound(lower, upper);
+      const index = store.index("by_timestamp");
+      rows = await promisifyRequest(index.getAll(range));
+      if (category !== "ALL") {
+        rows = rows.filter((item) => item.category === category);
+      }
+    } else if (category !== "ALL") {
+      const range = IDBKeyRange.only(category);
+      rows = await promisifyRequest(store.index("by_category").getAll(range));
+    } else {
+      rows = await promisifyRequest(store.getAll());
+    }
+
+    rows.sort((a, b) => b.timestamp - a.timestamp);
+    return rows;
+  }
+
+  /**
+   * Generates P3 (6,100) synthetic records around user's real location in one transaction.
+   */
+  async function generateSyntheticRecords() {
+    const baseLat = Number.isFinite(Number(entryLat.value)) && entryLat.value.trim()
+      ? Number(entryLat.value)
+      : lastKnownCoords.latitude;
+    const baseLng = Number.isFinite(Number(entryLng.value)) && entryLng.value.trim()
+      ? Number(entryLng.value)
+      : lastKnownCoords.longitude;
+
+    if (generateTestBtn) generateTestBtn.disabled = true;
+    if (idbBenchmarkMsg) idbBenchmarkMsg.textContent = `Inserting ${P3_SYNTHETIC_COUNT.toLocaleString()} records in one transaction...`;
+
+    const start = performance.now();
+    try {
+      const db = await openDatabase();
+      const tx = db.transaction(STORE_NAME, "readwrite");
+      const store = tx.objectStore(STORE_NAME);
+      const now = Date.now();
+
+      for (let i = 0; i < P3_SYNTHETIC_COUNT; i += 1) {
+        const cat = CATEGORIES[i % CATEGORIES.length];
+        const jitterLat = (Math.random() - 0.5) * 0.04;
+        const jitterLng = (Math.random() - 0.5) * 0.04;
+        const baseScore = cat === "Engineering" ? 78 : cat === "Data & AI" ? 81 : cat === "Product & Design" ? 73 : 69;
+        const score = Math.max(25, Math.min(100, Math.round(baseScore + (Math.random() - 0.5) * 34)));
+
+        store.put({
+          id: `SYN-${now}-${i}`,
+          timestamp: now - (P3_SYNTHETIC_COUNT - i) * 60000,
+          latitude: Number((baseLat + jitterLat).toFixed(6)),
+          longitude: Number((baseLng + jitterLng).toFixed(6)),
+          accuracy: Math.round(8 + Math.random() * 22),
+          locationStatus: "synthetic",
+          rubricScore: score,
+          category: cat,
+          notes: `Synthetic field screening #${i + 1} (${cat} booth)`,
+          syncStatus: "synced",
+        });
+      }
+
+      await promisifyTransaction(tx);
+      const elapsed = Math.round(performance.now() - start);
+      if (idbBenchmarkMsg) {
+        idbBenchmarkMsg.textContent = `Inserted ${P3_SYNTHETIC_COUNT.toLocaleString()} records around (${baseLat.toFixed(4)}, ${baseLng.toFixed(4)}) in ${elapsed} ms.`;
+      }
+      await refreshEntriesAndStorage();
+    } catch (err) {
+      if (idbBenchmarkMsg) idbBenchmarkMsg.textContent = `Batch insert failed: ${err.message}`;
+    } finally {
+      if (generateTestBtn) generateTestBtn.disabled = false;
+    }
+  }
+
+  async function updateStorageEstimate() {
+    if (!storageEstimateEl || !navigator.storage || !navigator.storage.estimate) return;
+    try {
+      const est = await navigator.storage.estimate();
+      const usedMB = ((est.usage || 0) / (1024 * 1024)).toFixed(2);
+      const quotaMB = ((est.quota || 0) / (1024 * 1024)).toFixed(0);
+      storageEstimateEl.textContent = `Storage used: ${usedMB} MB / ${quotaMB} MB`;
+    } catch {
+      storageEstimateEl.textContent = "Storage estimate unavailable";
+    }
+  }
+
+  async function refreshEntriesAndStorage() {
+    const totalCount = await dbCountAll();
+    const category = sessionFilterSelect ? sessionFilterSelect.value : "ALL";
+    const dateFrom = filterDateFrom ? filterDateFrom.value : "";
+    const dateTo = filterDateTo ? filterDateTo.value : "";
+
+    const matched = await dbQueryEntries({ category, dateFrom, dateTo });
+    if (idbCountBadge) {
+      idbCountBadge.textContent = `${matched.length.toLocaleString()} shown (${totalCount.toLocaleString()} total)`;
+    }
+
+    renderEntriesTable(matched);
+    await updateStorageEstimate();
+  }
+
+  function renderEntriesTable(rows) {
+    if (!entriesTbody) return;
+    entriesTbody.innerHTML = "";
+    const visible = rows.slice(0, 50); // Keep DOM crisp even with 6,100+ records
+    if (entriesEmptyMsg) {
+      entriesEmptyMsg.hidden = visible.length > 0;
+      if (rows.length > 50) {
+        entriesEmptyMsg.hidden = false;
+        entriesEmptyMsg.textContent = `Showing latest 50 of ${rows.length.toLocaleString()} matching records.`;
+      } else {
+        entriesEmptyMsg.textContent = "No stored entries match this filter.";
+      }
+    }
+
+    for (const item of visible) {
+      const tr = document.createElement("tr");
+
+      const tdTime = document.createElement("td");
+      const dt = new Date(item.timestamp).toLocaleString();
+      const strongCat = document.createElement("strong");
+      strongCat.textContent = item.category;
+      const br = document.createElement("br");
+      const timeSpan = document.createElement("span");
+      timeSpan.className = "muted-text";
+      timeSpan.textContent = dt;
+      tdTime.append(strongCat, br, timeSpan);
+
+      const tdScore = document.createElement("td");
+      tdScore.textContent = `${item.rubricScore} ${currentSettings.scoreUnit}`;
+
+      const tdLoc = document.createElement("td");
+      if (item.latitude !== null && item.longitude !== null) {
+        tdLoc.textContent = `${item.latitude}, ${item.longitude} (±${item.accuracy ?? "?"}m)`;
+      } else {
+        tdLoc.textContent = "location pending";
+      }
+
+      const tdNotes = document.createElement("td");
+      const noteP = document.createElement("div");
+      noteP.textContent = item.notes;
+      const syncChip = document.createElement("span");
+      syncChip.className = `badge ${item.syncStatus === "pending-sync" ? "badge-offline" : "badge-muted"}`;
+      syncChip.textContent = item.syncStatus;
+      tdNotes.append(noteP, syncChip);
+
+      const tdAct = document.createElement("td");
+      const actWrap = document.createElement("div");
+      actWrap.className = "entry-actions";
+
+      const editBtn = document.createElement("button");
+      editBtn.type = "button";
+      editBtn.className = "btn btn-sm";
+      editBtn.dataset.action = "edit";
+      editBtn.dataset.id = item.id;
+      editBtn.textContent = "Edit";
+
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "btn btn-sm btn-danger";
+      delBtn.dataset.action = "delete";
+      delBtn.dataset.id = item.id;
+      delBtn.textContent = "Delete";
+
+      actWrap.append(editBtn, delBtn);
+      tdAct.appendChild(actWrap);
+
+      tr.append(tdTime, tdScore, tdLoc, tdNotes, tdAct);
+      entriesTbody.appendChild(tr);
+    }
+  }
 
   /* ---------------- Task 2: Local Storage Settings ---------------- */
   function loadSettings() {
@@ -99,7 +401,7 @@
     if (settingUnit) settingUnit.value = currentSettings.scoreUnit;
     if (settingPalette) settingPalette.value = currentSettings.palette;
 
-    if (entryCategory && !sessionStorage.getItem(DRAFT_KEY)) {
+    if (entryCategory && !sessionStorage.getItem(DRAFT_KEY) && !editingEntryIdInput.value) {
       entryCategory.value = currentSettings.defaultCategory;
     }
 
@@ -122,7 +424,7 @@
 
     ctx.fillStyle = "#16202a";
     ctx.font = "600 15px sans-serif";
-    ctx.fillText("P2 Donut Preview (awaiting IndexedDB + Worker)", 20, 32);
+    ctx.fillText("P2 Donut Preview (ready for Worker in Task 6)", 20, 32);
 
     paletteObj.colors.forEach((hex, idx) => {
       ctx.fillStyle = hex;
@@ -140,7 +442,7 @@
     );
   }
 
-  /* ---------------- Task 3: Session Storage (Tab-only Draft + State) ---------------- */
+  /* ---------------- Task 3: Session Storage Draft & Tab State ---------------- */
   function readDraftPayload() {
     return {
       category: entryCategory ? entryCategory.value : currentSettings.defaultCategory,
@@ -149,13 +451,13 @@
       lat: entryLat ? entryLat.value : "",
       lng: entryLng ? entryLng.value : "",
       acc: entryAcc ? entryAcc.value : "",
-      locStatus: entryLocStatus ? entryLocStatus.value : "pending",
+      locStatus: entryLocStatus ? entryLocStatus.value : "location pending",
       savedAt: new Date().toLocaleTimeString(),
     };
   }
 
   function saveDraftToSession(reason) {
-    if (!entryForm) return;
+    if (!entryForm || (editingEntryIdInput && editingEntryIdInput.value)) return;
     const draft = readDraftPayload();
     const hasContent = Boolean(draft.score.trim() || draft.notes.trim() || draft.lat.trim() || draft.lng.trim());
     if (!hasContent) {
@@ -179,12 +481,8 @@
         if (entryLng && draft.lng !== undefined) entryLng.value = draft.lng;
         if (entryAcc && draft.acc !== undefined) entryAcc.value = draft.acc;
         if (entryLocStatus && draft.locStatus) entryLocStatus.value = draft.locStatus;
-        if (geoAccuracyBadge && draft.acc) {
-          geoAccuracyBadge.textContent = `Accuracy: ±${draft.acc} m`;
-        }
-        if (sessionBadge) {
-          sessionBadge.textContent = `Draft restored (saved ${draft.savedAt || "earlier"})`;
-        }
+        if (geoAccuracyBadge && draft.acc) geoAccuracyBadge.textContent = `Accuracy: ±${draft.acc} m`;
+        if (sessionBadge) sessionBadge.textContent = `Draft restored (saved ${draft.savedAt || "earlier"})`;
       }
     } catch {
       sessionStorage.removeItem(DRAFT_KEY);
@@ -203,7 +501,7 @@
     if (sessionCountLabel) sessionCountLabel.textContent = `Entries added this tab: ${nextCount}`;
   }
 
-  /* ---------------- Task 4: Geolocation (Promise + 3 Error Codes + Fallback + Watch) ---------------- */
+  /* ---------------- Task 4: Geolocation ---------------- */
   function getCurrentPositionPromise(options) {
     return new Promise((resolve, reject) => {
       if (!("geolocation" in navigator)) {
@@ -216,11 +514,11 @@
 
   function formatGeolocationError(err) {
     switch (err && err.code) {
-      case 1: // PERMISSION_DENIED
+      case 1:
         return "Location permission denied (Code 1). Enable browser location access or enter coordinates manually / mark as Location Pending.";
-      case 2: // POSITION_UNAVAILABLE
+      case 2:
         return "Position unavailable (Code 2). GPS/network fix could not be determined (common indoors/offline). Enter coordinates manually or save as Location Pending.";
-      case 3: // TIMEOUT
+      case 3:
         return "Location request timed out after 10s (Code 3). Try again outdoors, enter coordinates manually, or mark Location Pending.";
       default:
         return err && err.message ? err.message : "Unable to determine location. Use manual coordinates or Location Pending.";
@@ -232,6 +530,7 @@
     const lng = Number(coords.longitude.toFixed(6));
     const acc = Math.round(coords.accuracy * 10) / 10;
 
+    lastKnownCoords = { latitude: lat, longitude: lng };
     if (entryLat) entryLat.value = String(lat);
     if (entryLng) entryLng.value = String(lng);
     if (entryAcc) entryAcc.value = String(acc);
@@ -298,25 +597,28 @@
     );
   }
 
-  if (captureGeoBtn) {
-    captureGeoBtn.addEventListener("click", handleCaptureLocation);
+  function resetEntryFormState() {
+    entryForm.reset();
+    editingEntryIdInput.value = "";
+    saveEntryBtn.textContent = "Save Entry";
+    if (cancelEditBtn) cancelEditBtn.hidden = true;
+    entryCategory.value = currentSettings.defaultCategory;
+    if (entryLocStatus) entryLocStatus.value = "location pending";
+    if (geoAccuracyBadge) geoAccuracyBadge.textContent = "Accuracy: —";
   }
 
-  if (watchGeoBtn) {
-    watchGeoBtn.addEventListener("click", toggleLocationWatch);
-  }
-
+  /* ---------------- Event Listeners ---------------- */
+  if (captureGeoBtn) captureGeoBtn.addEventListener("click", handleCaptureLocation);
+  if (watchGeoBtn) watchGeoBtn.addEventListener("click", toggleLocationWatch);
   if (pendingGeoBtn) {
     pendingGeoBtn.addEventListener("click", () => {
-      if (entryLat) entryLat.value = "";
-      if (entryLng) entryLng.value = "";
-      if (entryAcc) entryAcc.value = "";
-      if (entryLocStatus) entryLocStatus.value = "location pending";
-      if (geoAccuracyBadge) geoAccuracyBadge.textContent = "Accuracy: pending";
-      if (geoStatusMsg) {
-        geoStatusMsg.classList.remove("geo-error");
-        geoStatusMsg.textContent = "Entry marked as \"location pending\" — you can still save offline.";
-      }
+      entryLat.value = "";
+      entryLng.value = "";
+      entryAcc.value = "";
+      entryLocStatus.value = "location pending";
+      geoAccuracyBadge.textContent = "Accuracy: pending";
+      geoStatusMsg.classList.remove("geo-error");
+      geoStatusMsg.textContent = "Entry marked as \"location pending\" — ready to save offline.";
       saveDraftToSession("location pending");
     });
   }
@@ -325,8 +627,8 @@
     if (!el) return;
     el.addEventListener("input", () => {
       const hasManual = Boolean(entryLat.value.trim() && entryLng.value.trim());
-      if (entryLocStatus) entryLocStatus.value = hasManual ? "manual" : "location pending";
-      if (geoAccuracyBadge) geoAccuracyBadge.textContent = hasManual ? "Accuracy: manual" : "Accuracy: —";
+      entryLocStatus.value = hasManual ? "manual" : "location pending";
+      geoAccuracyBadge.textContent = hasManual ? "Accuracy: manual" : "Accuracy: —";
     });
   });
 
@@ -334,55 +636,135 @@
     ["input", "change"].forEach((evtName) => {
       entryForm.addEventListener(evtName, () => saveDraftToSession("on input"));
     });
+    setInterval(() => saveDraftToSession("5s timer"), AUTOSAVE_INTERVAL_MS);
 
-    setInterval(() => {
-      saveDraftToSession("5s timer");
-    }, AUTOSAVE_INTERVAL_MS);
-
-    entryForm.addEventListener("submit", (event) => {
+    entryForm.addEventListener("submit", async (event) => {
       event.preventDefault();
       const scoreNum = Number(entryScore.value);
       if (!Number.isFinite(scoreNum) || scoreNum < 0 || scoreNum > 100 || !entryNotes.value.trim()) {
-        if (entryStatus) entryStatus.textContent = "Enter a valid score (0–100) and bias-free notes.";
+        entryStatus.textContent = "Enter a valid score (0–100) and bias-free notes.";
         return;
       }
 
       const latVal = entryLat.value.trim();
       const lngVal = entryLng.value.trim();
       if ((latVal && !lngVal) || (!latVal && lngVal)) {
-        if (entryStatus) entryStatus.textContent = "Provide both latitude and longitude, or clear both for location pending.";
+        entryStatus.textContent = "Provide both latitude and longitude, or clear both for location pending.";
         return;
       }
       if (latVal && (Number(latVal) < -90 || Number(latVal) > 90 || Number(lngVal) < -180 || Number(lngVal) > 180)) {
-        if (entryStatus) entryStatus.textContent = "Latitude must be -90..90 and longitude -180..180.";
+        entryStatus.textContent = "Latitude must be -90..90 and longitude -180..180.";
         return;
       }
 
-      incrementSessionCount();
-      sessionStorage.removeItem(DRAFT_KEY);
-      entryForm.reset();
-      entryCategory.value = currentSettings.defaultCategory;
-      if (entryLocStatus) entryLocStatus.value = "location pending";
-      if (geoAccuracyBadge) geoAccuracyBadge.textContent = "Accuracy: —";
-      if (sessionBadge) sessionBadge.textContent = "Draft cleared after save";
-      if (entryStatus) entryStatus.textContent = "Entry & location validated (IndexedDB persistence next in Task 5).";
+      const isEditing = Boolean(editingEntryIdInput.value);
+      const existing = isEditing ? await dbGetEntry(editingEntryIdInput.value) : null;
+
+      const record = {
+        id: isEditing ? editingEntryIdInput.value : `HR-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+        timestamp: existing ? existing.timestamp : Date.now(),
+        latitude: latVal ? Number(latVal) : null,
+        longitude: lngVal ? Number(lngVal) : null,
+        accuracy: entryAcc.value ? Number(entryAcc.value) : null,
+        locationStatus: latVal ? (entryLocStatus.value || "manual") : "location pending",
+        rubricScore: scoreNum,
+        category: entryCategory.value,
+        notes: entryNotes.value.trim(),
+        syncStatus: navigator.onLine ? "synced" : "pending-sync",
+      };
+
+      try {
+        await dbPutEntry(record);
+        if (!isEditing) incrementSessionCount();
+        sessionStorage.removeItem(DRAFT_KEY);
+        resetEntryFormState();
+        sessionBadge.textContent = "Draft cleared after save";
+        entryStatus.textContent = isEditing
+          ? `Updated entry ${record.id} in IndexedDB.`
+          : `Saved ${record.id} to IndexedDB (${record.syncStatus}).`;
+        await refreshEntriesAndStorage();
+      } catch (err) {
+        entryStatus.textContent = `IndexedDB save error: ${err.message}`;
+      }
+    });
+  }
+
+  if (cancelEditBtn) {
+    cancelEditBtn.addEventListener("click", () => {
+      resetEntryFormState();
+      entryStatus.textContent = "Edit cancelled.";
     });
   }
 
   if (clearDraftBtn) {
     clearDraftBtn.addEventListener("click", () => {
       sessionStorage.removeItem(DRAFT_KEY);
-      if (entryForm) entryForm.reset();
-      if (entryCategory) entryCategory.value = currentSettings.defaultCategory;
-      if (entryLocStatus) entryLocStatus.value = "location pending";
-      if (geoAccuracyBadge) geoAccuracyBadge.textContent = "Accuracy: —";
+      resetEntryFormState();
       if (sessionBadge) sessionBadge.textContent = "Draft discarded";
     });
   }
 
+  if (entriesTbody) {
+    entriesTbody.addEventListener("click", async (event) => {
+      const btn = event.target.closest("button[data-action]");
+      if (!btn) return;
+      const { action, id } = btn.dataset;
+
+      if (action === "delete") {
+        await dbDeleteEntry(id);
+        await refreshEntriesAndStorage();
+        return;
+      }
+
+      if (action === "edit") {
+        const record = await dbGetEntry(id);
+        if (!record) return;
+        editingEntryIdInput.value = record.id;
+        entryCategory.value = record.category;
+        entryScore.value = String(record.rubricScore);
+        entryNotes.value = record.notes;
+        entryLat.value = record.latitude !== null ? String(record.latitude) : "";
+        entryLng.value = record.longitude !== null ? String(record.longitude) : "";
+        entryAcc.value = record.accuracy !== null ? String(record.accuracy) : "";
+        entryLocStatus.value = record.locationStatus || "location pending";
+        saveEntryBtn.textContent = "Update Entry";
+        cancelEditBtn.hidden = false;
+        entryStatus.textContent = `Editing ${record.id}...`;
+        entryForm.scrollIntoView({ behavior: "smooth" });
+      }
+    });
+  }
+
+  if (generateTestBtn) {
+    generateTestBtn.addEventListener("click", generateSyntheticRecords);
+  }
+
+  if (clearAllBtn) {
+    clearAllBtn.addEventListener("click", async () => {
+      await dbClearAll();
+      if (idbBenchmarkMsg) idbBenchmarkMsg.textContent = "All IndexedDB records cleared.";
+      await refreshEntriesAndStorage();
+    });
+  }
+
   if (sessionFilterSelect) {
-    sessionFilterSelect.addEventListener("change", () => {
+    sessionFilterSelect.addEventListener("change", async () => {
       sessionStorage.setItem(SESSION_FILTER_KEY, sessionFilterSelect.value);
+      await refreshEntriesAndStorage();
+    });
+  }
+
+  if (applyIdbQueryBtn) {
+    applyIdbQueryBtn.addEventListener("click", refreshEntriesAndStorage);
+  }
+
+  if (resetIdbQueryBtn) {
+    resetIdbQueryBtn.addEventListener("click", async () => {
+      if (sessionFilterSelect) sessionFilterSelect.value = "ALL";
+      sessionStorage.setItem(SESSION_FILTER_KEY, "ALL");
+      if (filterDateFrom) filterDateFrom.value = "";
+      if (filterDateTo) filterDateTo.value = "";
+      await refreshEntriesAndStorage();
     });
   }
 
@@ -460,4 +842,5 @@
   restoreSessionState();
   applySettingsToUI();
   registerServiceWorker();
+  refreshEntriesAndStorage();
 })();
