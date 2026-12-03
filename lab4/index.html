@@ -33,30 +33,114 @@
   </header>
 
   <main class="container grid-layout">
-    <!-- Left Column: Entry Form, Geolocation & Settings -->
-    <section class="panel" aria-labelledby="entry-heading">
-      <div class="panel-head">
-        <h2 id="entry-heading">Field Screening Entry</h2>
-        <span id="session-badge" class="badge badge-muted">Session draft ready</span>
-      </div>
-      <p class="panel-desc">
-        Record location-tagged HR field evaluations (campus drives, career booths, assessment hubs) even offline.
-      </p>
-      <div id="app-shell-status" class="info-box">
-        App shell active. Geolocation, Session Storage, IndexedDB, Web Worker, and Canvas modules will wire into this workspace.
-      </div>
-    </section>
+    <!-- Left Column: Settings + Entry Form -->
+    <div class="stack">
+      <!-- Task 2: Local Storage Settings Panel -->
+      <section class="panel" aria-labelledby="settings-heading">
+        <div class="panel-head">
+          <h2 id="settings-heading">Persistent Settings (Local Storage)</h2>
+          <button id="reset-settings-btn" class="btn btn-sm" type="button">Reset Settings</button>
+        </div>
+        <p class="panel-desc">
+          Stored as one JSON object in <code>localStorage</code> and passed into both the Web Worker and Canvas.
+        </p>
+
+        <form id="settings-form" class="form-grid">
+          <label class="field">
+            <span>Recruiter / Officer Label</span>
+            <input type="text" id="setting-recruiter" class="input" maxlength="40" required />
+          </label>
+
+          <label class="field">
+            <span>Default Hiring Track (Category)</span>
+            <select id="setting-default-category" class="input">
+              <option value="Engineering">Engineering</option>
+              <option value="Data &amp; AI">Data &amp; AI</option>
+              <option value="Product &amp; Design">Product &amp; Design</option>
+              <option value="Operations">Operations</option>
+            </select>
+          </label>
+
+          <label class="field">
+            <span>Shortlist Cutoff Threshold (P1 &amp; Canvas)</span>
+            <input type="number" id="setting-threshold" class="input" min="10" max="95" step="1" required />
+          </label>
+
+          <label class="field">
+            <span>Score Display Unit</span>
+            <select id="setting-unit" class="input">
+              <option value="pts">pts (/100)</option>
+              <option value="%">% readiness</option>
+            </select>
+          </label>
+
+          <label class="field field-full">
+            <span>Canvas Colour Palette</span>
+            <select id="setting-palette" class="input">
+              <option value="civic">Civic Slate &amp; Teal</option>
+              <option value="emerald">Forest &amp; Emerald</option>
+              <option value="amber">Indigo &amp; Amber</option>
+            </select>
+          </label>
+
+          <div class="form-actions field-full">
+            <button type="submit" class="btn btn-primary">Save Settings</button>
+            <span id="settings-status" class="muted-text" role="status" aria-live="polite"></span>
+          </div>
+        </form>
+      </section>
+
+      <!-- Field Entry Form -->
+      <section class="panel" aria-labelledby="entry-heading">
+        <div class="panel-head">
+          <h2 id="entry-heading">Field Screening Entry</h2>
+          <span id="session-badge" class="badge badge-muted">Session draft ready</span>
+        </div>
+
+        <form id="entry-form" class="form-grid" novalidate>
+          <label class="field">
+            <span>Hiring Track (Category)</span>
+            <select id="entry-category" class="input" required>
+              <option value="Engineering">Engineering</option>
+              <option value="Data &amp; AI">Data &amp; AI</option>
+              <option value="Product &amp; Design">Product &amp; Design</option>
+              <option value="Operations">Operations</option>
+            </select>
+          </label>
+
+          <label class="field">
+            <span>Blind Rubric Score (0–100)</span>
+            <input type="number" id="entry-score" class="input" min="0" max="100" step="1" placeholder="e.g. 82" required />
+          </label>
+
+          <label class="field field-full">
+            <span>Bias-Free Field Notes (Free text)</span>
+            <textarea id="entry-notes" class="input" rows="3" placeholder="Skills observed, problem-solving notes, booth location context (avoid PII)..." required></textarea>
+          </label>
+
+          <div class="form-actions field-full">
+            <button type="submit" class="btn btn-primary" id="save-entry-btn">Save Entry</button>
+            <span id="entry-status" class="muted-text" role="status" aria-live="polite"></span>
+          </div>
+        </form>
+      </section>
+    </div>
 
     <!-- Right Column: Analysis & Visualization -->
-    <section class="panel" aria-labelledby="visual-heading">
-      <div class="panel-head">
-        <h2 id="visual-heading">Analytics &amp; Donut Visual</h2>
-        <span class="badge badge-muted">P1: Rolling (W=4) &bull; P2: Donut</span>
-      </div>
-      <div class="canvas-placeholder">
-        <canvas id="analysis-canvas" width="520" height="360" aria-label="HR category donut chart"></canvas>
-      </div>
-    </section>
+    <div class="stack">
+      <section class="panel" aria-labelledby="visual-heading">
+        <div class="panel-head">
+          <h2 id="visual-heading">Analytics &amp; Donut Visual</h2>
+          <span class="badge badge-muted">P1: Rolling (W=4) &bull; P2: Donut</span>
+        </div>
+        <div id="settings-preview-summary" class="info-box">
+          Active settings loaded from Local Storage.
+        </div>
+        <div class="canvas-placeholder">
+          <canvas id="analysis-canvas" width="520" height="360" aria-label="HR category donut chart"></canvas>
+        </div>
+      </section>
+    </div>
   </main>
 
   <footer class="footer">
