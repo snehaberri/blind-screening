@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#1d3557" />
+  <title>HR Field Companion | Offline-First PWA (R=211)</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand">
+        <img src="./icon.svg" alt="" width="36" height="36" class="brand-icon" />
+        <div>
+          <h1>HR Field Companion</h1>
+          <p class="subtitle">Offline-First Field Recruiting &amp; Blind Screening (R = 211)</p>
+        </div>
+      </div>
+
+      <div class="topbar-badges">
+        <span id="network-badge" class="badge badge-online" role="status" aria-live="polite">
+          Checking connection...
+        </span>
+        <span id="sw-badge" class="badge badge-muted">SW: registering...</span>
+        <button id="install-btn" class="btn btn-sm btn-accent" type="button" hidden>
+          Install App
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container grid-layout">
+    <!-- Left Column: Entry Form, Geolocation & Settings -->
+    <section class="panel" aria-labelledby="entry-heading">
+      <div class="panel-head">
+        <h2 id="entry-heading">Field Screening Entry</h2>
+        <span id="session-badge" class="badge badge-muted">Session draft ready</span>
+      </div>
+      <p class="panel-desc">
+        Record location-tagged HR field evaluations (campus drives, career booths, assessment hubs) even offline.
+      </p>
+      <div id="app-shell-status" class="info-box">
+        App shell active. Geolocation, Session Storage, IndexedDB, Web Worker, and Canvas modules will wire into this workspace.
+      </div>
+    </section>
+
+    <!-- Right Column: Analysis & Visualization -->
+    <section class="panel" aria-labelledby="visual-heading">
+      <div class="panel-head">
+        <h2 id="visual-heading">Analytics &amp; Donut Visual</h2>
+        <span class="badge badge-muted">P1: Rolling (W=4) &bull; P2: Donut</span>
+      </div>
+      <div class="canvas-placeholder">
+        <canvas id="analysis-canvas" width="520" height="360" aria-label="HR category donut chart"></canvas>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <span>HR Field Companion &bull; Lab 4 Integrated HTML5 APIs (R = 211)</span>
+      <span id="storage-estimate">Storage estimate: pending</span>
+    </div>
+  </footer>
+
+  <script src="./app.js" defer></script>
+</body>
+</html>

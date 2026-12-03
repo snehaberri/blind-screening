@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="HR Field Companion">
+  <rect width="128" height="128" rx="24" fill="#1d3557"/>
+  <circle cx="64" cy="54" r="24" fill="#2a9d8f"/>
+  <path d="M36 98c0-15.5 12.5-28 28-28s28 12.5 28 28" fill="none" stroke="#ffffff" stroke-width="10" stroke-linecap="round"/>
+  <circle cx="64" cy="54" r="9" fill="#ffffff"/>
+</svg>
