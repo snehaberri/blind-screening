@@ -1,8 +1,14 @@
 /**
- * HR Field Companion (R = 211) — Tasks 1 & 2: App Shell, Service Worker & Local Storage Settings
+ * HR Field Companion (R = 211) — Tasks 1, 2 & 3:
+ * App Shell, Service Worker, Local Storage Settings, and Session Storage Draft Autosave (K = 5s)
  */
 (() => {
   const SETTINGS_KEY = "hr_field_settings_211";
+  const DRAFT_KEY = "hr_field_draft_211";
+  const SESSION_COUNT_KEY = "hr_field_session_count_211";
+  const SESSION_FILTER_KEY = "hr_field_session_filter_211";
+  const AUTOSAVE_INTERVAL_MS = 5000; // P6 (R = 211): K = 2 + (211 mod 4) = 5s
+
   const DEFAULT_SETTINGS = {
     recruiterName: "Field Screener",
     defaultCategory: "Engineering",
@@ -12,18 +18,9 @@
   };
 
   const PALETTES = {
-    civic: {
-      label: "Civic Slate & Teal",
-      colors: ["#1d3557", "#2a9d8f", "#457b9d", "#e76f51"],
-    },
-    emerald: {
-      label: "Forest & Emerald",
-      colors: ["#14532d", "#16a34a", "#0d9488", "#ca8a04"],
-    },
-    amber: {
-      label: "Indigo & Amber",
-      colors: ["#312e81", "#4f46e5", "#d97706", "#dc2626"],
-    },
+    civic: { label: "Civic Slate & Teal", colors: ["#1d3557", "#2a9d8f", "#457b9d", "#e76f51"] },
+    emerald: { label: "Forest & Emerald", colors: ["#14532d", "#16a34a", "#0d9488", "#ca8a04"] },
+    amber: { label: "Indigo & Amber", colors: ["#312e81", "#4f46e5", "#d97706", "#dc2626"] },
   };
 
   const networkBadge = document.getElementById("network-badge");
@@ -39,12 +36,22 @@
   const settingThreshold = document.getElementById("setting-threshold");
   const settingUnit = document.getElementById("setting-unit");
   const settingPalette = document.getElementById("setting-palette");
+
+  const entryForm = document.getElementById("entry-form");
   const entryCategory = document.getElementById("entry-category");
+  const entryScore = document.getElementById("entry-score");
+  const entryNotes = document.getElementById("entry-notes");
+  const clearDraftBtn = document.getElementById("clear-draft-btn");
+  const sessionBadge = document.getElementById("session-badge");
+  const sessionCountLabel = document.getElementById("session-count-label");
+  const sessionFilterSelect = document.getElementById("session-filter-category");
+  const entryStatus = document.getElementById("entry-status");
   const canvas = document.getElementById("analysis-canvas");
 
   let currentSettings = loadSettings();
   let deferredPrompt = null;
 
+  /* ---------------- Task 2: Local Storage Settings ---------------- */
   function loadSettings() {
     try {
       const raw = localStorage.getItem(SETTINGS_KEY);
@@ -72,14 +79,17 @@
     if (settingThreshold) settingThreshold.value = String(currentSettings.scoreThreshold);
     if (settingUnit) settingUnit.value = currentSettings.scoreUnit;
     if (settingPalette) settingPalette.value = currentSettings.palette;
-    if (entryCategory) entryCategory.value = currentSettings.defaultCategory;
+
+    // Only apply default category if no draft category is currently restored
+    if (entryCategory && !sessionStorage.getItem(DRAFT_KEY)) {
+      entryCategory.value = currentSettings.defaultCategory;
+    }
 
     const paletteObj = PALETTES[currentSettings.palette] || PALETTES.civic;
     if (settingsSummary) {
       settingsSummary.textContent =
         `Active: ${currentSettings.recruiterName} • Cutoff >= ${currentSettings.scoreThreshold} ${currentSettings.scoreUnit} • Palette: ${paletteObj.label} • Default track: ${currentSettings.defaultCategory}`;
     }
-
     drawPalettePreviewCanvas(paletteObj);
   }
 
@@ -112,6 +122,110 @@
     );
   }
 
+  /* ---------------- Task 3: Session Storage (Tab-only Draft + State) ---------------- */
+  function readDraftPayload() {
+    return {
+      category: entryCategory ? entryCategory.value : currentSettings.defaultCategory,
+      score: entryScore ? entryScore.value : "",
+      notes: entryNotes ? entryNotes.value : "",
+      savedAt: new Date().toLocaleTimeString(),
+    };
+  }
+
+  function saveDraftToSession(reason) {
+    if (!entryForm) return;
+    const draft = readDraftPayload();
+    const hasContent = Boolean(draft.score.trim() || draft.notes.trim());
+    if (!hasContent) {
+      sessionStorage.removeItem(DRAFT_KEY);
+      if (sessionBadge) sessionBadge.textContent = "Session draft: empty (P6 = 5s)";
+      return;
+    }
+    sessionStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+    if (sessionBadge) {
+      sessionBadge.textContent = `Draft saved (${reason}) at ${draft.savedAt}`;
+    }
+  }
+
+  function restoreSessionState() {
+    // 1. Restore half-filled form draft
+    try {
+      const rawDraft = sessionStorage.getItem(DRAFT_KEY);
+      if (rawDraft) {
+        const draft = JSON.parse(rawDraft);
+        if (entryCategory && draft.category) entryCategory.value = draft.category;
+        if (entryScore && draft.score !== undefined) entryScore.value = draft.score;
+        if (entryNotes && draft.notes !== undefined) entryNotes.value = draft.notes;
+        if (sessionBadge) {
+          sessionBadge.textContent = `Draft restored (saved ${draft.savedAt || "earlier"})`;
+        }
+      }
+    } catch {
+      sessionStorage.removeItem(DRAFT_KEY);
+    }
+
+    // 2. Restore tab-only entry count
+    const count = Number(sessionStorage.getItem(SESSION_COUNT_KEY)) || 0;
+    if (sessionCountLabel) {
+      sessionCountLabel.textContent = `Entries added this tab: ${count}`;
+    }
+
+    // 3. Restore tab-only list filter
+    const savedFilter = sessionStorage.getItem(SESSION_FILTER_KEY) || "ALL";
+    if (sessionFilterSelect) {
+      sessionFilterSelect.value = savedFilter;
+    }
+  }
+
+  function incrementSessionCount() {
+    const nextCount = (Number(sessionStorage.getItem(SESSION_COUNT_KEY)) || 0) + 1;
+    sessionStorage.setItem(SESSION_COUNT_KEY, String(nextCount));
+    if (sessionCountLabel) {
+      sessionCountLabel.textContent = `Entries added this tab: ${nextCount}`;
+    }
+  }
+
+  if (entryForm) {
+    ["input", "change"].forEach((evtName) => {
+      entryForm.addEventListener(evtName, () => saveDraftToSession("on input"));
+    });
+
+    setInterval(() => {
+      saveDraftToSession("5s timer");
+    }, AUTOSAVE_INTERVAL_MS);
+
+    entryForm.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const scoreNum = Number(entryScore.value);
+      if (!Number.isFinite(scoreNum) || scoreNum < 0 || scoreNum > 100 || !entryNotes.value.trim()) {
+        if (entryStatus) entryStatus.textContent = "Enter a valid score (0–100) and bias-free notes.";
+        return;
+      }
+      incrementSessionCount();
+      sessionStorage.removeItem(DRAFT_KEY);
+      entryForm.reset();
+      entryCategory.value = currentSettings.defaultCategory;
+      if (sessionBadge) sessionBadge.textContent = "Draft cleared after save";
+      if (entryStatus) entryStatus.textContent = "Entry validated (IndexedDB persistence in Task 5).";
+    });
+  }
+
+  if (clearDraftBtn) {
+    clearDraftBtn.addEventListener("click", () => {
+      sessionStorage.removeItem(DRAFT_KEY);
+      if (entryForm) entryForm.reset();
+      if (entryCategory) entryCategory.value = currentSettings.defaultCategory;
+      if (sessionBadge) sessionBadge.textContent = "Draft discarded";
+    });
+  }
+
+  if (sessionFilterSelect) {
+    sessionFilterSelect.addEventListener("change", () => {
+      sessionStorage.setItem(SESSION_FILTER_KEY, sessionFilterSelect.value);
+    });
+  }
+
+  /* ---------------- Task 1 & 2 Events ---------------- */
   function updateNetworkBadge() {
     if (!networkBadge) return;
     const online = navigator.onLine;
@@ -182,6 +296,7 @@
     }
   }
 
+  restoreSessionState();
   applySettingsToUI();
   registerServiceWorker();
 })();

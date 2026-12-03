@@ -94,7 +94,7 @@
       <section class="panel" aria-labelledby="entry-heading">
         <div class="panel-head">
           <h2 id="entry-heading">Field Screening Entry</h2>
-          <span id="session-badge" class="badge badge-muted">Session draft ready</span>
+          <span id="session-badge" class="badge badge-muted">Session draft: idle (P6 = 5s)</span>
         </div>
 
         <form id="entry-form" class="form-grid" novalidate>
@@ -120,9 +120,26 @@
 
           <div class="form-actions field-full">
             <button type="submit" class="btn btn-primary" id="save-entry-btn">Save Entry</button>
+            <button type="button" class="btn btn-sm" id="clear-draft-btn">Discard Draft</button>
             <span id="entry-status" class="muted-text" role="status" aria-live="polite"></span>
           </div>
         </form>
+
+        <div class="info-box" id="session-meta-box">
+          <strong>Tab Session State (Session Storage):</strong>
+          <span id="session-count-label">Entries added this tab: 0</span>
+          &bull;
+          <label>
+            Tab list filter:
+            <select id="session-filter-category" class="input input-inline">
+              <option value="ALL">All categories</option>
+              <option value="Engineering">Engineering</option>
+              <option value="Data &amp; AI">Data &amp; AI</option>
+              <option value="Product &amp; Design">Product &amp; Design</option>
+              <option value="Operations">Operations</option>
+            </select>
+          </label>
+        </div>
       </section>
     </div>
 

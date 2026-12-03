@@ -192,6 +192,13 @@ h1, h2, h3, p {
   outline-offset: 1px;
 }
 
+.input-inline {
+  display: inline-block;
+  width: auto;
+  padding: 0.25rem 0.5rem;
+  font-size: 0.85rem;
+}
+
 .form-actions {
   display: flex;
   flex-wrap: wrap;
