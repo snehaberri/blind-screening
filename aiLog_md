@@ -1,50 +1,33 @@
 # AI Usage Log — Blind-Screening Applicant Tracking System
 
-**Project:** Blind-screening applicant tracking system (Lab 2: Responsive webpage layout using CSS)  
+**Project:** Blind-screening applicant tracking system (**Blind Desk**)  
 **Domain Mix:** HR + Ethics + Access Control  
 **Student:** Sneha Sinha  
 
 ---
 
-## Tool Selection & Iteration History
-
-1. **First Attempt — Antigravity:**
-   - First used **Antigravity** to generate a responsive layout (`index.html`, `styles.css`, and `app.js`) for **FairScreen ATS**, featuring a header, sticky navigation bar, resume upload dropzone, stage pipeline, anonymized candidate cards, scoring rubric, an interactive Bias-Shield & Audit plugin, and footer (captured in `lab1_antigravity.png`).
-2. **Second Attempt — Claude (Preferred UI):**
-   - Generated an alternative UI (**Blind Desk**) with **Claude** (`index1.html`, `styles1.css`, `ai_log1.md`, captured in `lab1_claude.png`).
-   - **Decision:** Preferred the **Claude UI** for its cleaner visual hierarchy, redaction-bar visual motif, CSS-only controls, and table/card responsiveness.
-3. **Final Consolidation (Pure HTML + CSS, No JS):**
-   - Overwrote `index.html` and `styles.css` with the Claude UI (`index1.html` and `styles1.css`).
-   - Removed all JavaScript (`app.js` deleted and the inline `<script>` removed from `index.html`) because no JS is wanted right now.
-   - Updated `index.html` to reference `styles.css` and `aiLog_md`.
+## Part 1: Layout Selection History (Lab 2)
+1. **First used Antigravity:** Generated the initial responsive CSS layout (`FairScreen ATS`) with header, navbar, main content, file upload, plugin sidebar, and footer (`lab1_antigravity.png`).
+2. **Compared with Claude (`Blind Desk`):** Evaluated Claude's alternative UI (`index1.html`, `styles1.css`, `lab1_claude.png`).
+3. **Decision:** Preferred **Claude's UI** for its cleaner typography, redaction-bar visual motif, and responsive layout, overwrote `index.html` and `styles.css` with Claude's design, and kept it pure HTML + CSS before starting the JavaScript exercise.
 
 ---
 
-## Activity Table
+## Part 2: Interactive JavaScript Application (Lab 3)
 
-| # | Date | AI Tool | Task Given | Output Produced | My Changes & Decision |
-|---|------|---------|------------|-----------------|-----------------------|
-| 1 | 2026-12-03 | Antigravity | Build initial responsive CSS layout with header, navbar, main content (with file upload), footer, and plugin, plus an AI log file. | Initial `index.html`, `styles.css`, `app.js`, and `aiLog_md` (`lab1_antigravity.png`). | Evaluated initial layout; decided to compare with another UI before finalizing. |
-| 2 | 2026-12-03 | Claude | Generate an alternative responsive CSS layout (`index1.html`, `styles1.css`) for the same Blind-Screening ATS domain. | `index1.html`, `styles1.css`, `ai_log1.md` (`lab1_claude.png`). | Preferred Claude's UI over the initial Antigravity UI. |
-| 3 | 2026-12-03 | Antigravity | Overwrite `index.html` and `styles.css` with the preferred Claude files, remove all JavaScript, and record this workflow in the AI log. | Replaced `index.html` & `styles.css` with Claude's design, removed `app.js` and inline `<script>`, and updated `aiLog_md`. | Verified pure HTML + CSS layout with zero JS. |
+### AI Prompt Logs
 
----
-
-## Layout Structure (Pure HTML + CSS)
-
-- **Header (`.site-header`):** Blind Desk branding, redaction bar motif, and `Identities sealed` status chip.
-- **Navigation Bar (`.site-nav`):** Sticky navigation with a CSS-only checkbox (`#nav-toggle`) mobile menu button below `48rem` (`768px`) and horizontal links on tablet/desktop.
-- **Main Content (`.main`):**
-  - **File Upload Option (`.intro` / `.upload`):** Job post selector, drag-and-drop / browse `<input type="file">` (`PDF`, `DOC`, `DOCX`), and submit action button.
-  - **Stage Pipeline (`#pipeline`):** 5-stage pipeline (`Received`, `Redacted`, `Scored`, `Shortlisted`, `Interview`) distinguishing sealed vs. open identity stages.
-  - **Application Queue (`#applications`):** Candidate table that collapses into stacked labeled cards on small screens using `data-label` attributes.
-- **Plugin (`.plugin`):** **Redaction preview (`Plugin v0.3`)** sidebar featuring a CSS-only checkbox toggle (`Audit officer view`) that reveals/hides sample PII fields (`Name`, `Photo`, `Age and gender`, `College`) vs. kept fields (`Skills`, `Experience`).
-- **Footer (`.site-footer`):** Sealing & audit policy statement, links (`Audit log`, `Scoring rubric`, `AI log`), and lab metadata.
+| # | Date | AI Tool | Prompt / Task Given | AI-Generated Suggestion | Identified Limitations | Modifications & Improvements Made |
+|---|------|---------|---------------------|-------------------------|------------------------|-----------------------------------|
+| 1 | 2026-12-03 | Antigravity | Model Blind Desk domain state using Objects, Arrays, Sets, and Maps. | Suggested storing all candidate properties (including name/college) inside a single `applications` array and toggling visibility in CSS. | Storing PII on the same object sent to the UI controller weakens the blind-screening rule from `README.md` (data separation). | Split sealed PII into an isolated `piiVault` (`Map<id, identity>`) separate from `applications`, and used `Set` for `requiredSkills`, `skills`, `SEALED_STAGES`, and `revealedIds`. |
+| 2 | 2026-12-03 | Antigravity | Implement non-blocking async resume upload with error handling. | Initial draft used `FileReader` callbacks without progress feedback or duplicate/size guards. | Callback nesting is harder to maintain; binary `.pdf`/`.docx` files cannot be parsed reliably with `.text()` alone in pure client-side JS; needed clear failure states. | Refactored to `async` / `await` (`processResumeAsync`) with `try / catch / finally`, progress callback (`25% -> 100%`), explicit extension/0-byte/5 MB/duplicate checks, a `Load sample resume (.txt)` button, and a `Simulate async scanner error` toggle for reliable demo testing. |
+| 3 | 2026-12-03 | Antigravity | Add an intelligent enhancement beyond basic CRUD. | Suggested simple keyword search only. | Basic search does not prevent bias leakage in interviewer feedback or identify scoring anomalies. | Built `detectPiiLeaks()` (real-time PII bias-leak scanner for resumes & feedback notes with 1-click **Auto-redact PII**), rubric variance detection (`max - min >= 3`), and `Map`-based pool skill-gap analytics. |
+| 4 | 2026-12-03 | Antigravity | Enforce role-based reveal in the Redaction preview plugin. | CSS-only checkbox previously allowed anyone to toggle `Audit officer view`. | A CSS checkbox alone lets a first-round screener reveal PII on unshortlisted candidates without logging it. | Added `#role-select` (`First-Round Screener` vs. `Lead HR`) and intercepted `#audit-view` changes in JS to block unauthorized reveals, show an error banner, and log `ACCESS_DENIED` or `PII_REVEALED` to the audit log. |
 
 ---
 
-## Known Limits (No-JS Scope)
-
-- Because JavaScript was intentionally excluded for now (`app.js` and inline `<script>` removed), selecting a file via the upload control does not dynamically display the chosen filename or highlight drag-over via JS, and form submission has no backend yet.
-- The mobile menu toggle and the plugin's `Audit officer view` switch continue to work purely via CSS (`:checked` sibling selectors).
-- Google Fonts (`Bricolage Grotesque`, `IBM Plex Sans`) fall back to system fonts when offline.
+## Critical Evaluation & Known Limitations
+1. **Client-Side Enforcement vs. Real Backend API:** In a pure browser exercise without a backend server, `piiVault` lives in browser memory (`Map`). A production system must enforce field-level redaction on the API server (`README.md` hard requirement) so direct API calls by a screener never receive hidden fields.
+2. **Regex PII Detection vs. NER/NLP:** `detectPiiLeaks()` catches emails, phone numbers, university/institute terms, gendered pronouns, and age markers reliably, but cannot automatically recognize arbitrary person names in unstructured prose without a Named Entity Recognition model. For `.txt` resumes, structured `Name:` / `College:` headers are parsed and separated into `piiVault`.
+3. **Binary PDF/DOCX Parsing:** Because no external libraries or backend parsers are used, `.txt` files are read directly via `await file.text()`, whereas `.pdf`/`.doc`/`.docx` files use a non-blocking asynchronous metadata extraction simulation.
+4. **Persistence:** Application state resets on page reload because state is held in in-memory `Map`, `Set`, and `Array` structures.

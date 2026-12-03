@@ -19,11 +19,19 @@
         <span class="brand-mark" aria-hidden="true"></span>
         <span class="brand-name">Blind Desk</span>
       </a>
-      <p class="header-status">
-        Signed in as screener <span class="redact redact-sm" aria-hidden="true"></span>
-        <span class="visually-hidden">(name hidden)</span>
-        <span class="chip chip-seal">Identities sealed</span>
-      </p>
+      <div class="header-status">
+        <span>
+          Signed in as
+          <label for="role-select" class="visually-hidden">Active user role</label>
+          <select id="role-select" class="role-select" aria-label="Active user role">
+            <option value="screener">First-Round Screener</option>
+            <option value="hr">Lead HR (Audit Officer)</option>
+          </select>
+        </span>
+        <span class="redact redact-sm" aria-hidden="true"></span>
+        <span class="visually-hidden">(identity sealed)</span>
+        <span class="chip chip-seal" id="header-seal-chip">Identities sealed</span>
+      </div>
     </div>
   </header>
 
@@ -49,65 +57,137 @@
     <!-- MAIN CONTENT -->
     <main id="main" class="main">
 
+      <!-- UPLOAD & ASYNC REDACTION -->
       <section class="intro" aria-labelledby="upload-title">
-        <h1 id="upload-title">Judge the work, not the name</h1>
-        <p class="lede">Upload a resume. Name, photo, gender, age, address and college are removed before anyone scores it.</p>
+        <div class="intro-top">
+          <div>
+            <h1 id="upload-title">Judge the work, not the name</h1>
+            <p class="lede">Upload a resume. Name, photo, gender, age, address and college are stripped asynchronously before anyone scores it.</p>
+          </div>
+          <button type="button" class="btn btn-small" id="sample-resume-btn">Load sample resume (.txt)</button>
+        </div>
 
-        <form class="upload" action="#" method="post" enctype="multipart/form-data">
-          <label for="job-select" class="field-label">Job post</label>
-          <select id="job-select" name="job" class="select">
-            <option>Backend Engineer, Platform team</option>
-            <option>Data Analyst, People Operations</option>
-            <option>QA Engineer, Payments</option>
-          </select>
+        <form class="upload" id="upload-form" action="#" method="post" enctype="multipart/form-data" novalidate>
+          <div class="upload-row">
+            <div>
+              <label for="job-select" class="field-label">Job post</label>
+              <select id="job-select" name="job" class="select">
+                <option value="backend">Backend Engineer, Platform team</option>
+                <option value="analyst">Data Analyst, People Operations</option>
+                <option value="qa">QA Engineer, Payments</option>
+              </select>
+            </div>
+            <div>
+              <label for="candidate-skills-input" class="field-label">Optional extracted skills (comma-separated)</label>
+              <input
+                type="text"
+                id="candidate-skills-input"
+                class="input"
+                placeholder="e.g. python, fastapi, sql, docker"
+              >
+            </div>
+          </div>
 
           <label class="dropzone" id="dropzone" for="resume">
-            <input type="file" id="resume" name="resume" accept=".pdf,.doc,.docx" multiple>
+            <input type="file" id="resume" name="resume" accept=".pdf,.doc,.docx,.txt" multiple>
             <span class="dropzone-slot" aria-hidden="true"></span>
             <span class="dropzone-title">Drop resumes here or choose files</span>
-            <span class="dropzone-hint">PDF or Word, up to 5 MB each</span>
+            <span class="dropzone-hint">PDF, Word, or TXT, up to 5 MB each</span>
+            <span class="dropzone-files" id="file-names" aria-live="polite"></span>
           </label>
 
           <div class="upload-actions">
-            <button type="submit" class="btn btn-primary">Redact and add to queue</button>
-            <p class="upload-note">Originals are stored apart from the redacted copy.</p>
+            <button type="submit" class="btn btn-primary" id="upload-submit-btn">Redact and add to queue</button>
+            <label class="inline-check">
+              <input type="checkbox" id="simulate-error-toggle">
+              <span>Simulate async scanner error</span>
+            </label>
+            <p class="upload-note">Originals are stored apart in a sealed vault (`Map`).</p>
+          </div>
+
+          <!-- Non-blocking async progress & error/success feedback -->
+          <div class="status-banner" id="upload-feedback" role="status" aria-live="polite" hidden>
+            <div class="status-head">
+              <strong id="upload-status-title">Processing...</strong>
+              <span id="upload-status-pct">0%</span>
+            </div>
+            <div class="progress-track" aria-hidden="true">
+              <div class="progress-fill" id="upload-progress-fill"></div>
+            </div>
+            <p id="upload-status-msg"></p>
           </div>
         </form>
       </section>
 
+      <!-- STAGE PIPELINE -->
       <section id="pipeline" class="block" aria-labelledby="pipeline-title">
-        <h2 id="pipeline-title">Stage pipeline</h2>
-        <ol class="pipeline">
-          <li class="stage is-sealed">
-            <span class="stage-count">14</span>
-            <span class="stage-name">Received</span>
-            <span class="stage-id">Identity sealed</span>
-          </li>
-          <li class="stage is-sealed">
-            <span class="stage-count">11</span>
-            <span class="stage-name">Redacted</span>
-            <span class="stage-id">Identity sealed</span>
-          </li>
-          <li class="stage is-sealed">
-            <span class="stage-count">6</span>
-            <span class="stage-name">Scored</span>
-            <span class="stage-id">Identity sealed</span>
-          </li>
-          <li class="stage is-open">
-            <span class="stage-count">3</span>
-            <span class="stage-name">Shortlisted</span>
-            <span class="stage-id">Identity opens</span>
-          </li>
-          <li class="stage is-open">
-            <span class="stage-count">1</span>
-            <span class="stage-name">Interview</span>
-            <span class="stage-id">Identity open</span>
-          </li>
+        <div class="section-head-row">
+          <h2 id="pipeline-title">Stage pipeline</h2>
+          <span class="muted-meta" id="pipeline-summary">Live counts synced via Map</span>
+        </div>
+        <ol class="pipeline" id="pipeline-list">
+          <!-- Rendered dynamically from Map/Array -->
         </ol>
       </section>
 
+      <!-- DATA INSIGHTS & PATTERN SUMMARY -->
+      <section id="insights" class="block" aria-labelledby="insights-title">
+        <div class="section-head-row">
+          <h2 id="insights-title">Pool insights &amp; pattern analysis</h2>
+          <span class="muted-meta">Computed via Sets &amp; Maps</span>
+        </div>
+        <div class="insights-grid" id="insights-grid">
+          <!-- Rendered dynamically -->
+        </div>
+      </section>
+
+      <!-- APPLICATIONS QUEUE WITH SEARCH, FILTER, SORT -->
       <section id="applications" class="block" aria-labelledby="queue-title">
-        <h2 id="queue-title">Applications waiting for a score</h2>
+        <div class="section-head-row">
+          <h2 id="queue-title">Applications waiting for review</h2>
+          <span class="muted-meta" id="queue-count-label">0 shown</span>
+        </div>
+
+        <div class="toolbar" role="search" aria-label="Filter applications">
+          <div class="toolbar-field toolbar-search">
+            <label for="search-input" class="visually-hidden">Search by ID, role, or skill</label>
+            <input
+              type="search"
+              id="search-input"
+              class="input"
+              placeholder="Search ID (#A-1042), role, or skill (e.g. sql)..."
+            >
+          </div>
+          <div class="toolbar-field">
+            <label for="filter-job" class="visually-hidden">Filter by job post</label>
+            <select id="filter-job" class="select">
+              <option value="all">All job posts</option>
+              <option value="backend">Backend Engineer</option>
+              <option value="analyst">Data Analyst</option>
+              <option value="qa">QA Engineer</option>
+            </select>
+          </div>
+          <div class="toolbar-field">
+            <label for="filter-stage" class="visually-hidden">Filter by stage</label>
+            <select id="filter-stage" class="select">
+              <option value="all">All stages</option>
+              <option value="Received">Received</option>
+              <option value="Redacted">Redacted</option>
+              <option value="Scored">Scored</option>
+              <option value="Shortlisted">Shortlisted</option>
+              <option value="Interview">Interview</option>
+            </select>
+          </div>
+          <div class="toolbar-field">
+            <label for="sort-select" class="visually-hidden">Sort applications</label>
+            <select id="sort-select" class="select">
+              <option value="newest">Sort: Newest</option>
+              <option value="score-desc">Sort: Highest score</option>
+              <option value="match-desc">Sort: Best skill match</option>
+            </select>
+          </div>
+        </div>
+
         <div class="table-wrap">
           <table class="queue">
             <thead>
@@ -115,42 +195,110 @@
                 <th scope="col">Candidate</th>
                 <th scope="col">Role</th>
                 <th scope="col">Stage</th>
+                <th scope="col">Skill match</th>
                 <th scope="col">Rubric score</th>
-                <th scope="col"><span class="visually-hidden">Action</span></th>
+                <th scope="col">Actions</th>
               </tr>
             </thead>
-            <tbody>
-              <tr>
-                <th scope="row" data-label="Candidate">#A-1042</th>
-                <td data-label="Role">Backend Engineer</td>
-                <td data-label="Stage"><span class="chip chip-wait">Redacted</span></td>
-                <td data-label="Rubric score">Not scored</td>
-                <td data-label="Action"><a class="btn btn-small" href="#">Score</a></td>
-              </tr>
-              <tr>
-                <th scope="row" data-label="Candidate">#A-1038</th>
-                <td data-label="Role">Data Analyst</td>
-                <td data-label="Stage"><span class="chip chip-wait">Redacted</span></td>
-                <td data-label="Rubric score">Not scored</td>
-                <td data-label="Action"><a class="btn btn-small" href="#">Score</a></td>
-              </tr>
-              <tr>
-                <th scope="row" data-label="Candidate">#A-1031</th>
-                <td data-label="Role">Backend Engineer</td>
-                <td data-label="Stage"><span class="chip chip-seal">Scored</span></td>
-                <td data-label="Rubric score">21 of 25</td>
-                <td data-label="Action"><a class="btn btn-small" href="#">Review</a></td>
-              </tr>
-              <tr>
-                <th scope="row" data-label="Candidate">#A-1027</th>
-                <td data-label="Role">QA Engineer</td>
-                <td data-label="Stage"><span class="chip chip-pass">Shortlisted</span></td>
-                <td data-label="Rubric score">23 of 25</td>
-                <td data-label="Action"><a class="btn btn-small" href="#">Open</a></td>
-              </tr>
+            <tbody id="queue-body">
+              <!-- Rendered dynamically -->
             </tbody>
           </table>
+          <p class="empty-state" id="queue-empty" hidden>No applications match your current search or filter criteria.</p>
         </div>
+      </section>
+
+      <!-- STRUCTURED SCORING RUBRIC & FEEDBACK (WITH PII BIAS-LEAK GUARD) -->
+      <section id="rubric" class="block card-box" aria-labelledby="rubric-title">
+        <div class="section-head-row">
+          <div>
+            <h2 id="rubric-title">Structured scoring rubric &amp; blind feedback</h2>
+            <p class="muted-meta" id="rubric-candidate-label">Selected candidate: #A-1042</p>
+          </div>
+          <span class="chip chip-seal" id="rubric-total-chip">Total: 0 / 25</span>
+        </div>
+
+        <form id="rubric-form" class="rubric-form" novalidate>
+          <div class="rubric-sliders">
+            <div class="rubric-field">
+              <label for="score-problem" class="field-label">Problem solving (1–5)</label>
+              <input type="number" id="score-problem" class="input" min="1" max="5" step="1" required>
+            </div>
+            <div class="rubric-field">
+              <label for="score-craft" class="field-label">Technical craft (1–5)</label>
+              <input type="number" id="score-craft" class="input" min="1" max="5" step="1" required>
+            </div>
+            <div class="rubric-field">
+              <label for="score-fit" class="field-label">Role alignment (1–5)</label>
+              <input type="number" id="score-fit" class="input" min="1" max="5" step="1" required>
+            </div>
+            <div class="rubric-field">
+              <label for="score-security" class="field-label">Data &amp; security hygiene (1–5)</label>
+              <input type="number" id="score-security" class="input" min="1" max="5" step="1" required>
+            </div>
+            <div class="rubric-field">
+              <label for="score-clarity" class="field-label">Written clarity (1–5)</label>
+              <input type="number" id="score-clarity" class="input" min="1" max="5" step="1" required>
+            </div>
+          </div>
+
+          <div id="variance-alert" class="alert-box alert-warn" role="alert" hidden></div>
+
+          <div id="feedback" class="feedback-wrap">
+            <label for="feedback-notes" class="field-label">
+              Interviewer / screener blind feedback (PII-leak guard active)
+            </label>
+            <textarea
+              id="feedback-notes"
+              class="textarea"
+              rows="3"
+              placeholder="Write evidence-based notes without names, gender pronouns, age, or college names..."
+              required
+            ></textarea>
+            <div id="leak-alert" class="alert-box alert-danger" role="alert" hidden>
+              <span id="leak-alert-text"></span>
+              <button type="button" class="btn btn-small" id="auto-redact-feedback-btn">Auto-redact PII</button>
+            </div>
+          </div>
+
+          <div id="rubric-error" class="alert-box alert-danger" role="alert" hidden></div>
+          <div id="rubric-success" class="alert-box alert-pass" role="status" hidden></div>
+
+          <div class="upload-actions">
+            <button type="submit" class="btn btn-primary">Save rubric score &amp; feedback</button>
+            <button type="button" class="btn" id="promote-shortlist-btn">Advance to Shortlisted</button>
+          </div>
+        </form>
+      </section>
+
+      <!-- JOB POSTS -->
+      <section id="job-posts" class="block" aria-labelledby="jobs-title">
+        <div class="section-head-row">
+          <h2 id="jobs-title">Open job posts &amp; skill sets</h2>
+          <span class="muted-meta">Stored in Map + Set</span>
+        </div>
+        <div class="jobs-grid" id="jobs-grid">
+          <!-- Rendered dynamically -->
+        </div>
+      </section>
+
+      <!-- AUDIT LOG -->
+      <section id="audit" class="block card-box" aria-labelledby="audit-title">
+        <div class="section-head-row">
+          <h2 id="audit-title">Immutable audit log</h2>
+          <div>
+            <label for="audit-filter" class="visually-hidden">Filter audit log</label>
+            <select id="audit-filter" class="select select-compact">
+              <option value="all">All events</option>
+              <option value="redaction">Redaction &amp; uploads</option>
+              <option value="scoring">Scoring &amp; stages</option>
+              <option value="access">Access &amp; PII leaks</option>
+            </select>
+          </div>
+        </div>
+        <ul class="audit-feed" id="audit-feed" aria-live="polite">
+          <!-- Rendered dynamically -->
+        </ul>
       </section>
 
     </main>
@@ -159,9 +307,11 @@
     <aside class="plugin" aria-labelledby="plugin-title">
       <div class="plugin-head">
         <h2 id="plugin-title">Redaction preview</h2>
-        <span class="plugin-tag">Plugin v0.3</span>
+        <span class="plugin-tag">Plugin v1.0</span>
       </div>
-      <p class="plugin-intro">Sample resume, shown the way a screener sees it.</p>
+      <p class="plugin-intro">
+        Inspecting <strong id="plugin-candidate-id">#A-1042</strong> (<span id="plugin-stage-label">Redacted</span>).
+      </p>
 
       <input type="checkbox" id="audit-view" class="audit-toggle">
       <label for="audit-view" class="switch">
@@ -169,34 +319,42 @@
         <span class="switch-text">Audit officer view</span>
       </label>
 
+      <div id="plugin-access-error" class="alert-box alert-danger" role="alert" hidden></div>
+
       <dl class="record">
         <div class="row">
           <dt>Name</dt>
-          <dd><span class="masked redact" aria-hidden="true"></span><span class="visually-hidden masked-sr">Hidden</span><span class="raw">Asha Verma</span></dd>
+          <dd id="plugin-field-name"></dd>
         </div>
         <div class="row">
           <dt>Photo</dt>
-          <dd><span class="masked redact" aria-hidden="true"></span><span class="visually-hidden masked-sr">Hidden</span><span class="raw">Profile photo</span></dd>
+          <dd id="plugin-field-photo"></dd>
         </div>
         <div class="row">
           <dt>Age and gender</dt>
-          <dd><span class="masked redact" aria-hidden="true"></span><span class="visually-hidden masked-sr">Hidden</span><span class="raw">27, female</span></dd>
+          <dd id="plugin-field-age-gender"></dd>
         </div>
         <div class="row">
           <dt>College</dt>
-          <dd><span class="masked redact" aria-hidden="true"></span><span class="visually-hidden masked-sr">Hidden</span><span class="raw">Sample Institute</span></dd>
+          <dd id="plugin-field-college"></dd>
         </div>
         <div class="row row-kept">
           <dt>Skills</dt>
-          <dd>Python, FastAPI, SQL</dd>
+          <dd id="plugin-field-skills"></dd>
         </div>
         <div class="row row-kept">
           <dt>Experience</dt>
-          <dd>3 years, backend</dd>
+          <dd id="plugin-field-experience"></dd>
+        </div>
+        <div class="row row-kept">
+          <dt>Role match</dt>
+          <dd id="plugin-field-match"></dd>
         </div>
       </dl>
 
-      <p class="plugin-foot">Switching to audit view is written to the audit log.</p>
+      <p class="plugin-foot">
+        Identity stays locked in `piiVault` until Shortlisted or Lead HR audit unlock. Every reveal or blocked attempt is logged.
+      </p>
     </aside>
 
   </div>
@@ -208,10 +366,13 @@
       <ul class="footer-links">
         <li><a href="#audit">Audit log</a></li>
         <li><a href="#rubric">Scoring rubric</a></li>
+        <li><a href="DOCUMENTATION.md">Documentation</a></li>
         <li><a href="aiLog_md">AI log</a></li>
       </ul>
-      <p class="footer-meta">Lab 2, Blind-screening applicant tracking system</p>
+      <p class="footer-meta">Blind Desk &mdash; Blind-screening applicant tracking system</p>
     </div>
   </footer>
+
+  <script src="app.js"></script>
 </body>
 </html>
