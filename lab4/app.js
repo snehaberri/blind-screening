@@ -87,6 +87,15 @@
   const entriesTbody = document.getElementById("entries-tbody");
   const entriesEmptyMsg = document.getElementById("entries-empty-msg");
 
+  const runAnalysisBtn = document.getElementById("run-analysis-btn");
+  const cancelWorkerBtn = document.getElementById("cancel-worker-btn");
+  const mainThreadToggle = document.getElementById("main-thread-toggle");
+  const workerStatusText = document.getElementById("worker-status-text");
+  const workerPctText = document.getElementById("worker-pct-text");
+  const workerProgressFill = document.getElementById("worker-progress-fill");
+  const workerTimingBox = document.getElementById("worker-timing-box");
+  const workerResultsBox = document.getElementById("worker-results-box");
+
   const canvas = document.getElementById("analysis-canvas");
 
   let currentSettings = loadSettings();
@@ -94,6 +103,10 @@
   let watchId = null;
   let lastKnownCoords = { latitude: 12.971599, longitude: 77.594566 };
   let dbPromise = null;
+  let activeWorker = null;
+  let lastWorkerDurationMs = null;
+  let lastMainDurationMs = null;
+  let lastAnalysisResult = null;
 
   /* ---------------- Task 5: Custom Promise Wrapper around IndexedDB (hr_211 v2) ---------------- */
   function promisifyRequest(request) {
@@ -267,6 +280,7 @@
         idbBenchmarkMsg.textContent = `Inserted ${P3_SYNTHETIC_COUNT.toLocaleString()} records around (${baseLat.toFixed(4)}, ${baseLng.toFixed(4)}) in ${elapsed} ms.`;
       }
       await refreshEntriesAndStorage();
+      await runAnalysis();
     } catch (err) {
       if (idbBenchmarkMsg) idbBenchmarkMsg.textContent = `Batch insert failed: ${err.message}`;
     } finally {
@@ -299,6 +313,228 @@
 
     renderEntriesTable(matched);
     await updateStorageEstimate();
+  }
+
+  /* ---------------- Task 6: Web Worker & Main-Thread Comparison ---------------- */
+  function setWorkerProgress(percent, statusMsg) {
+    if (workerProgressFill) workerProgressFill.style.width = `${percent}%`;
+    if (workerPctText) workerPctText.textContent = `${percent}%`;
+    if (workerStatusText) workerStatusText.textContent = statusMsg;
+  }
+
+  function updateTimingBox() {
+    if (!workerTimingBox) return;
+    const wText = lastWorkerDurationMs !== null ? `${lastWorkerDurationMs} ms (non-blocking)` : "— ms";
+    const mText = lastMainDurationMs !== null ? `${lastMainDurationMs} ms (blocking)` : "— ms";
+    workerTimingBox.textContent = `Worker: ${wText} • Main thread: ${mText}`;
+  }
+
+  function computeRollingStatsSync(entries, settings, windowSize = 4) {
+    const total = entries.length;
+    const W = Math.max(2, Number(windowSize) || 4);
+    const threshold = Number(settings.scoreThreshold) || 75;
+    if (total === 0) {
+      return {
+        totalEntries: 0,
+        windowSize: W,
+        threshold,
+        latestRollingAvg: 0,
+        overallMin: 0,
+        overallMax: 0,
+        lowestRollingAvg: 0,
+        highestRollingAvg: 0,
+        flaggedWindows: 0,
+        categories: [],
+        alerts: [],
+      };
+    }
+
+    const categoryMap = new Map();
+    let overallMin = Infinity;
+    let overallMax = -Infinity;
+    let lowestRollingAvg = Infinity;
+    let highestRollingAvg = -Infinity;
+    let latestRollingAvg = 0;
+    let flaggedWindows = 0;
+
+    for (let i = 0; i < total; i += 1) {
+      const item = entries[i];
+      const score = Number(item.rubricScore) || 0;
+      if (score < overallMin) overallMin = score;
+      if (score > overallMax) overallMax = score;
+
+      if (!categoryMap.has(item.category)) {
+        categoryMap.set(item.category, { category: item.category, count: 0, sum: 0, scores: [], entries: [] });
+      }
+      const bucket = categoryMap.get(item.category);
+      bucket.count += 1;
+      bucket.sum += score;
+      bucket.scores.push(score);
+      if (bucket.entries.length < 25) {
+        bucket.entries.push({
+          id: item.id,
+          timestamp: item.timestamp,
+          rubricScore: score,
+          notes: item.notes,
+          latitude: item.latitude,
+          longitude: item.longitude,
+        });
+      }
+
+      const startIdx = Math.max(0, i - W + 1);
+      let winSum = 0;
+      for (let j = startIdx; j <= i; j += 1) {
+        winSum += Number(entries[j].rubricScore) || 0;
+      }
+      const winLen = i - startIdx + 1;
+      const winAvg = winSum / winLen;
+      if (winLen === W || total < W) {
+        latestRollingAvg = winAvg;
+        if (winAvg < lowestRollingAvg) lowestRollingAvg = winAvg;
+        if (winAvg > highestRollingAvg) highestRollingAvg = winAvg;
+        if (winAvg < threshold) flaggedWindows += 1;
+      }
+    }
+
+    const categories = [];
+    const alerts = [];
+    for (const bucket of categoryMap.values()) {
+      const tail = bucket.scores.slice(-W);
+      const catRollingAvg = tail.reduce((a, b) => a + b, 0) / tail.length;
+      const belowThreshold = catRollingAvg < threshold;
+      if (belowThreshold) {
+        alerts.push(`${bucket.category} latest rolling avg (${catRollingAvg.toFixed(1)}) is below cutoff (${threshold}).`);
+      }
+      categories.push({
+        category: bucket.category,
+        count: bucket.count,
+        sharePct: Number(((bucket.count / total) * 100).toFixed(1)),
+        meanScore: Number((bucket.sum / bucket.count).toFixed(1)),
+        rollingAvg: Number(catRollingAvg.toFixed(1)),
+        rollingMin: Math.min(...tail),
+        rollingMax: Math.max(...tail),
+        belowThreshold,
+        sampleEntries: bucket.entries,
+      });
+    }
+    categories.sort((a, b) => b.count - a.count);
+
+    return {
+      totalEntries: total,
+      windowSize: W,
+      threshold,
+      latestRollingAvg: Number(latestRollingAvg.toFixed(1)),
+      overallMin,
+      overallMax,
+      lowestRollingAvg: Number(lowestRollingAvg.toFixed(1)),
+      highestRollingAvg: Number(highestRollingAvg.toFixed(1)),
+      flaggedWindows,
+      categories,
+      alerts,
+    };
+  }
+
+  function renderAnalysisResults(analysis) {
+    lastAnalysisResult = analysis;
+    if (!workerResultsBox) return;
+
+    if (analysis.totalEntries === 0) {
+      workerResultsBox.textContent = "No entries in IndexedDB yet. Save an entry or generate 6,100 test records.";
+      return;
+    }
+
+    workerResultsBox.innerHTML = "";
+    const summaryLine = document.createElement("p");
+    summaryLine.textContent =
+      `Analyzed ${analysis.totalEntries.toLocaleString()} entries (W=${analysis.windowSize}): Latest rolling avg = ${analysis.latestRollingAvg} ${currentSettings.scoreUnit} • Rolling min/max avg = ${analysis.lowestRollingAvg} / ${analysis.highestRollingAvg} • Windows below cutoff (${analysis.threshold}): ${analysis.flaggedWindows}`;
+    workerResultsBox.appendChild(summaryLine);
+
+    if (analysis.alerts && analysis.alerts.length > 0) {
+      const alertDiv = document.createElement("div");
+      alertDiv.className = "alert-banner";
+      alertDiv.style.marginTop = "0.5rem";
+      alertDiv.textContent = `Worker Alert: ${analysis.alerts.join(" | ")}`;
+      workerResultsBox.appendChild(alertDiv);
+    }
+  }
+
+  function runWorkerPromise(settings) {
+    return new Promise((resolve, reject) => {
+      if (activeWorker) {
+        activeWorker.terminate();
+        activeWorker = null;
+      }
+      const worker = new Worker("./worker.js");
+      activeWorker = worker;
+
+      worker.addEventListener("message", (event) => {
+        const data = event.data || {};
+        if (data.type === "progress") {
+          setWorkerProgress(data.percent, `Worker processing ${data.processed.toLocaleString()} / ${data.total.toLocaleString()}...`);
+          return;
+        }
+        if (data.type === "result") {
+          worker.terminate();
+          activeWorker = null;
+          resolve(data);
+          return;
+        }
+        if (data.type === "error") {
+          worker.terminate();
+          activeWorker = null;
+          reject(new Error(data.message || "Worker analysis error"));
+        }
+      });
+
+      worker.addEventListener("error", (err) => {
+        worker.terminate();
+        activeWorker = null;
+        reject(new Error(err.message || "Web Worker execution error"));
+      });
+
+      worker.postMessage({ command: "analyze", settings, windowSize: 4 });
+    });
+  }
+
+  async function runAnalysis() {
+    if (runAnalysisBtn) runAnalysisBtn.disabled = true;
+    const runOnMain = mainThreadToggle && mainThreadToggle.checked;
+
+    if (runOnMain) {
+      setWorkerProgress(15, "Running synchronously on main thread...");
+      try {
+        const db = await openDatabase();
+        const tx = db.transaction(STORE_NAME, "readonly");
+        const entries = await promisifyRequest(tx.objectStore(STORE_NAME).index("by_timestamp").getAll());
+        const t0 = performance.now();
+        // Run synchronous rolling pass across all entries to measure main-thread compute
+        const analysis = computeRollingStatsSync(entries, currentSettings, 4);
+        lastMainDurationMs = Math.round((performance.now() - t0) * 100) / 100;
+        setWorkerProgress(100, `Main-thread analysis complete in ${lastMainDurationMs} ms`);
+        updateTimingBox();
+        renderAnalysisResults(analysis);
+      } catch (err) {
+        setWorkerProgress(0, `Main-thread error: ${err.message}`);
+      } finally {
+        if (runAnalysisBtn) runAnalysisBtn.disabled = false;
+      }
+      return;
+    }
+
+    if (cancelWorkerBtn) cancelWorkerBtn.disabled = false;
+    setWorkerProgress(5, "Starting Web Worker...");
+    try {
+      const response = await runWorkerPromise(currentSettings);
+      lastWorkerDurationMs = response.durationMs;
+      setWorkerProgress(100, `Worker complete in ${response.durationMs} ms`);
+      updateTimingBox();
+      renderAnalysisResults(response.analysis);
+    } catch (err) {
+      setWorkerProgress(0, `Worker failed: ${err.message}`);
+    } finally {
+      if (cancelWorkerBtn) cancelWorkerBtn.disabled = true;
+      if (runAnalysisBtn) runAnalysisBtn.disabled = false;
+    }
   }
 
   function renderEntriesTable(rows) {
@@ -683,6 +919,7 @@
           ? `Updated entry ${record.id} in IndexedDB.`
           : `Saved ${record.id} to IndexedDB (${record.syncStatus}).`;
         await refreshEntriesAndStorage();
+        await runAnalysis();
       } catch (err) {
         entryStatus.textContent = `IndexedDB save error: ${err.message}`;
       }
@@ -713,6 +950,7 @@
       if (action === "delete") {
         await dbDeleteEntry(id);
         await refreshEntriesAndStorage();
+        await runAnalysis();
         return;
       }
 
@@ -744,6 +982,7 @@
       await dbClearAll();
       if (idbBenchmarkMsg) idbBenchmarkMsg.textContent = "All IndexedDB records cleared.";
       await refreshEntriesAndStorage();
+      await runAnalysis();
     });
   }
 
@@ -765,6 +1004,21 @@
       if (filterDateFrom) filterDateFrom.value = "";
       if (filterDateTo) filterDateTo.value = "";
       await refreshEntriesAndStorage();
+    });
+  }
+
+  if (runAnalysisBtn) {
+    runAnalysisBtn.addEventListener("click", runAnalysis);
+  }
+
+  if (cancelWorkerBtn) {
+    cancelWorkerBtn.addEventListener("click", () => {
+      if (!activeWorker) return;
+      activeWorker.terminate();
+      activeWorker = null;
+      cancelWorkerBtn.disabled = true;
+      if (runAnalysisBtn) runAnalysisBtn.disabled = false;
+      setWorkerProgress(0, "Worker cancelled via terminate().");
     });
   }
 
@@ -812,6 +1066,7 @@
         palette: settingPalette.value,
       });
       if (settingsStatus) settingsStatus.textContent = "Settings saved to Local Storage.";
+      runAnalysis();
     });
   }
 
@@ -820,6 +1075,7 @@
       localStorage.removeItem(SETTINGS_KEY);
       saveSettings({ ...DEFAULT_SETTINGS });
       if (settingsStatus) settingsStatus.textContent = "Settings reset to defaults.";
+      runAnalysis();
     });
   }
 
@@ -842,5 +1098,5 @@
   restoreSessionState();
   applySettingsToUI();
   registerServiceWorker();
-  refreshEntriesAndStorage();
+  refreshEntriesAndStorage().then(runAnalysis);
 })();

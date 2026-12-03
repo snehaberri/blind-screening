@@ -225,8 +225,46 @@
       </section>
     </div>
 
-    <!-- Right Column: Analysis & Visualization -->
+    <!-- Right Column: Worker Analysis & Canvas Visualization -->
     <div class="stack">
+      <!-- Task 6: Web Worker P1 Rolling Statistics & Main-Thread Benchmark -->
+      <section class="panel" aria-labelledby="worker-heading">
+        <div class="panel-head">
+          <h2 id="worker-heading">Background Analysis (Web Worker P1)</h2>
+          <span class="badge badge-muted">Rolling Window W = 4</span>
+        </div>
+        <p class="panel-desc">
+          Worker opens IndexedDB <code>hr_211</code> directly and computes moving avg, min, and max over W = 4 entries.
+        </p>
+
+        <div class="form-actions">
+          <button type="button" class="btn btn-sm btn-primary" id="run-analysis-btn">Run Analysis</button>
+          <button type="button" class="btn btn-sm btn-danger" id="cancel-worker-btn" disabled>Cancel Worker</button>
+          <label class="inline-check">
+            <input type="checkbox" id="main-thread-toggle" />
+            <span>Run on main thread</span>
+          </label>
+        </div>
+
+        <div class="progress-wrap" aria-live="polite">
+          <div class="progress-meta">
+            <span id="worker-status-text">Idle</span>
+            <span id="worker-pct-text">0%</span>
+          </div>
+          <div class="progress-track">
+            <div class="progress-fill" id="worker-progress-fill"></div>
+          </div>
+        </div>
+
+        <div class="info-box" id="worker-timing-box">
+          Worker: — ms &bull; Main thread: — ms
+        </div>
+
+        <div class="info-box" id="worker-results-box">
+          Run analysis after adding or generating entries to view P1 rolling statistics.
+        </div>
+      </section>
+
       <section class="panel" aria-labelledby="visual-heading">
         <div class="panel-head">
           <h2 id="visual-heading">Analytics &amp; Donut Visual</h2>
