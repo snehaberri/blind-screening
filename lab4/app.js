@@ -1274,7 +1274,32 @@
     exportPngBtn.addEventListener("click", exportCanvasAsPng);
   }
 
-  /* ---------------- Task 1 & 2 Events ---------------- */
+  /* ---------------- Task 8: Offline Sync Queue & Network Events ---------------- */
+  async function syncPendingOfflineEntries() {
+    if (!navigator.onLine) return;
+    try {
+      const db = await openDatabase();
+      const tx = db.transaction(STORE_NAME, "readwrite");
+      const store = tx.objectStore(STORE_NAME);
+      const pending = await promisifyRequest(
+        store.index("by_syncStatus").getAll(IDBKeyRange.only("pending-sync"))
+      );
+      if (pending.length === 0) return;
+
+      for (const item of pending) {
+        item.syncStatus = "synced";
+        store.put(item);
+      }
+      await promisifyTransaction(tx);
+      if (entryStatus) {
+        entryStatus.textContent = `Back online: synced ${pending.length} offline-queued entry(ies).`;
+      }
+      await refreshEntriesAndStorage();
+    } catch {
+      // Ignore sync errors silently if DB is upgrading
+    }
+  }
+
   function updateNetworkBadge() {
     if (!networkBadge) return;
     const online = navigator.onLine;
@@ -1282,7 +1307,10 @@
     networkBadge.className = `badge ${online ? "badge-online" : "badge-offline"}`;
   }
 
-  window.addEventListener("online", updateNetworkBadge);
+  window.addEventListener("online", () => {
+    updateNetworkBadge();
+    syncPendingOfflineEntries();
+  });
   window.addEventListener("offline", updateNetworkBadge);
   updateNetworkBadge();
 
@@ -1338,9 +1366,9 @@
     }
     try {
       const reg = await navigator.serviceWorker.register("./service-worker.js");
-      if (swBadge) swBadge.textContent = reg.active ? "SW: active (hr-211-v1)" : "SW: registered";
+      if (swBadge) swBadge.textContent = reg.active ? "SW: active (hr-211-v2)" : "SW: registered";
       navigator.serviceWorker.ready.then(() => {
-        if (swBadge) swBadge.textContent = "SW: active (hr-211-v1)";
+        if (swBadge) swBadge.textContent = "SW: active (hr-211-v2)";
       });
     } catch (err) {
       if (swBadge) swBadge.textContent = `SW error: ${err.message}`;

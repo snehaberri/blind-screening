@@ -1,5 +1,5 @@
-/* P5 (R = 211): Cache name hr-211-v1, later bumped to hr-211-v2 in Task 8 */
-const CACHE_NAME = "hr-211-v1";
+/* P5 (R = 211): Cache bumped from hr-211-v1 to hr-211-v2; old cache deleted in activate */
+const CACHE_NAME = "hr-211-v2";
 
 const APP_SHELL_FILES = [
   "./",
