@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Blind Desk | Blind-screening applicant tracking system</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles1.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to main content</a>
+
+  <!-- HEADER -->
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="index.html" aria-label="Blind Desk home">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span class="brand-name">Blind Desk</span>
+      </a>
+      <p class="header-status">
+        Signed in as screener <span class="redact redact-sm" aria-hidden="true"></span>
+        <span class="visually-hidden">(name hidden)</span>
+        <span class="chip chip-seal">Identities sealed</span>
+      </p>
+    </div>
+  </header>
+
+  <!-- NAVIGATION BAR -->
+  <nav class="site-nav" aria-label="Main">
+    <div class="wrap nav-inner">
+      <input type="checkbox" id="nav-toggle" class="nav-toggle">
+      <label for="nav-toggle" class="nav-btn">Menu</label>
+      <ul class="nav-list">
+        <li><a href="index.html" aria-current="page">Screening desk</a></li>
+        <li><a href="#job-posts">Job posts</a></li>
+        <li><a href="#applications">Applications</a></li>
+        <li><a href="#rubric">Rubric</a></li>
+        <li><a href="#pipeline">Pipeline</a></li>
+        <li><a href="#feedback">Feedback</a></li>
+        <li><a href="#audit">Audit log</a></li>
+      </ul>
+    </div>
+  </nav>
+
+  <div class="wrap layout">
+
+    <!-- MAIN CONTENT -->
+    <main id="main" class="main">
+
+      <section class="intro" aria-labelledby="upload-title">
+        <h1 id="upload-title">Judge the work, not the name</h1>
+        <p class="lede">Upload a resume. Name, photo, gender, age, address and college are removed before anyone scores it.</p>
+
+        <form class="upload" action="#" method="post" enctype="multipart/form-data">
+          <label for="job-select" class="field-label">Job post</label>
+          <select id="job-select" name="job" class="select">
+            <option>Backend Engineer, Platform team</option>
+            <option>Data Analyst, People Operations</option>
+            <option>QA Engineer, Payments</option>
+          </select>
+
+          <label class="dropzone" id="dropzone" for="resume">
+            <input type="file" id="resume" name="resume" accept=".pdf,.doc,.docx" multiple>
+            <span class="dropzone-slot" aria-hidden="true"></span>
+            <span class="dropzone-title">Drop resumes here or choose files</span>
+            <span class="dropzone-hint">PDF or Word, up to 5 MB each</span>
+            <span class="dropzone-files" id="file-names" aria-live="polite"></span>
+          </label>
+
+          <div class="upload-actions">
+            <button type="submit" class="btn btn-primary">Redact and add to queue</button>
+            <p class="upload-note">Originals are stored apart from the redacted copy.</p>
+          </div>
+        </form>
+      </section>
+
+      <section id="pipeline" class="block" aria-labelledby="pipeline-title">
+        <h2 id="pipeline-title">Stage pipeline</h2>
+        <ol class="pipeline">
+          <li class="stage is-sealed">
+            <span class="stage-count">14</span>
+            <span class="stage-name">Received</span>
+            <span class="stage-id">Identity sealed</span>
+          </li>
+          <li class="stage is-sealed">
+            <span class="stage-count">11</span>
+            <span class="stage-name">Redacted</span>
+            <span class="stage-id">Identity sealed</span>
+          </li>
+          <li class="stage is-sealed">
+            <span class="stage-count">6</span>
+            <span class="stage-name">Scored</span>
+            <span class="stage-id">Identity sealed</span>
+          </li>
+          <li class="stage is-open">
+            <span class="stage-count">3</span>
+            <span class="stage-name">Shortlisted</span>
+            <span class="stage-id">Identity opens</span>
+          </li>
+          <li class="stage is-open">
+            <span class="stage-count">1</span>
+            <span class="stage-name">Interview</span>
+            <span class="stage-id">Identity open</span>
+          </li>
+        </ol>
+      </section>
+
+      <section id="applications" class="block" aria-labelledby="queue-title">
+        <h2 id="queue-title">Applications waiting for a score</h2>
+        <div class="table-wrap">
+          <table class="queue">
+            <thead>
+              <tr>
+                <th scope="col">Candidate</th>
+                <th scope="col">Role</th>
+                <th scope="col">Stage</th>
+                <th scope="col">Rubric score</th>
+                <th scope="col"><span class="visually-hidden">Action</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row" data-label="Candidate">#A-1042</th>
+                <td data-label="Role">Backend Engineer</td>
+                <td data-label="Stage"><span class="chip chip-wait">Redacted</span></td>
+                <td data-label="Rubric score">Not scored</td>
+                <td data-label="Action"><a class="btn btn-small" href="#">Score</a></td>
+              </tr>
+              <tr>
+                <th scope="row" data-label="Candidate">#A-1038</th>
+                <td data-label="Role">Data Analyst</td>
+                <td data-label="Stage"><span class="chip chip-wait">Redacted</span></td>
+                <td data-label="Rubric score">Not scored</td>
+                <td data-label="Action"><a class="btn btn-small" href="#">Score</a></td>
+              </tr>
+              <tr>
+                <th scope="row" data-label="Candidate">#A-1031</th>
+                <td data-label="Role">Backend Engineer</td>
+                <td data-label="Stage"><span class="chip chip-seal">Scored</span></td>
+                <td data-label="Rubric score">21 of 25</td>
+                <td data-label="Action"><a class="btn btn-small" href="#">Review</a></td>
+              </tr>
+              <tr>
+                <th scope="row" data-label="Candidate">#A-1027</th>
+                <td data-label="Role">QA Engineer</td>
+                <td data-label="Stage"><span class="chip chip-pass">Shortlisted</span></td>
+                <td data-label="Rubric score">23 of 25</td>
+                <td data-label="Action"><a class="btn btn-small" href="#">Open</a></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- PLUGIN -->
+    <aside class="plugin" aria-labelledby="plugin-title">
+      <div class="plugin-head">
+        <h2 id="plugin-title">Redaction preview</h2>
+        <span class="plugin-tag">Plugin v0.3</span>
+      </div>
+      <p class="plugin-intro">Sample resume, shown the way a screener sees it.</p>
+
+      <input type="checkbox" id="audit-view" class="audit-toggle">
+      <label for="audit-view" class="switch">
+        <span class="switch-track" aria-hidden="true"></span>
+        <span class="switch-text">Audit officer view</span>
+      </label>
+
+      <dl class="record">
+        <div class="row">
+          <dt>Name</dt>
+          <dd><span class="masked redact" aria-hidden="true"></span><span class="visually-hidden masked-sr">Hidden</span><span class="raw">Asha Verma</span></dd>
+        </div>
+        <div class="row">
+          <dt>Photo</dt>
+          <dd><span class="masked redact" aria-hidden="true"></span><span class="visually-hidden masked-sr">Hidden</span><span class="raw">Profile photo</span></dd>
+        </div>
+        <div class="row">
+          <dt>Age and gender</dt>
+          <dd><span class="masked redact" aria-hidden="true"></span><span class="visually-hidden masked-sr">Hidden</span><span class="raw">27, female</span></dd>
+        </div>
+        <div class="row">
+          <dt>College</dt>
+          <dd><span class="masked redact" aria-hidden="true"></span><span class="visually-hidden masked-sr">Hidden</span><span class="raw">Sample Institute</span></dd>
+        </div>
+        <div class="row row-kept">
+          <dt>Skills</dt>
+          <dd>Python, FastAPI, SQL</dd>
+        </div>
+        <div class="row row-kept">
+          <dt>Experience</dt>
+          <dd>3 years, backend</dd>
+        </div>
+      </dl>
+
+      <p class="plugin-foot">Switching to audit view is written to the audit log.</p>
+    </aside>
+
+  </div>
+
+  <!-- FOOTER -->
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <p class="footer-policy">Identity stays sealed until the Shortlisted stage. Every reveal is written to the audit log.</p>
+      <ul class="footer-links">
+        <li><a href="#audit">Audit log</a></li>
+        <li><a href="#rubric">Scoring rubric</a></li>
+        <li><a href="AI_LOG.md">AI log</a></li>
+      </ul>
+      <p class="footer-meta">Lab 2, Blind-screening applicant tracking system</p>
+    </div>
+  </footer>
+
+  <script>
+    // Show chosen file names and highlight the drop area while dragging.
+    var input = document.getElementById('resume');
+    var zone = document.getElementById('dropzone');
+    var names = document.getElementById('file-names');
+
+    input.addEventListener('change', function () {
+      var list = Array.prototype.map.call(input.files, function (f) { return f.name; });
+      names.textContent = list.length ? list.join(', ') : '';
+    });
+    ['dragenter', 'dragover'].forEach(function (evt) {
+      zone.addEventListener(evt, function () { zone.classList.add('is-over'); });
+    });
+    ['dragleave', 'drop'].forEach(function (evt) {
+      zone.addEventListener(evt, function () { zone.classList.remove('is-over'); });
+    });
+  </script>
+</body>
+</html>

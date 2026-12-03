@@ -1,0 +1,50 @@
+# AI Usage Log — Blind-Screening Applicant Tracking System
+
+**Project:** Blind-screening applicant tracking system (Lab 2: Responsive webpage layout using CSS)  
+**Domain Mix:** HR + Ethics + Access Control  
+**Student:** Sneha Sinha  
+
+---
+
+## Tool Selection & Iteration History
+
+1. **First Attempt — Antigravity:**
+   - First used **Antigravity** to generate a responsive layout (`index.html`, `styles.css`, and `app.js`) for **FairScreen ATS**, featuring a header, sticky navigation bar, resume upload dropzone, stage pipeline, anonymized candidate cards, scoring rubric, an interactive Bias-Shield & Audit plugin, and footer (captured in `lab1_antigravity.png`).
+2. **Second Attempt — Claude (Preferred UI):**
+   - Generated an alternative UI (**Blind Desk**) with **Claude** (`index1.html`, `styles1.css`, `ai_log1.md`, captured in `lab1_claude.png`).
+   - **Decision:** Preferred the **Claude UI** for its cleaner visual hierarchy, redaction-bar visual motif, CSS-only controls, and table/card responsiveness.
+3. **Final Consolidation (Pure HTML + CSS, No JS):**
+   - Overwrote `index.html` and `styles.css` with the Claude UI (`index1.html` and `styles1.css`).
+   - Removed all JavaScript (`app.js` deleted and the inline `<script>` removed from `index.html`) because no JS is wanted right now.
+   - Updated `index.html` to reference `styles.css` and `aiLog_md`.
+
+---
+
+## Activity Table
+
+| # | Date | AI Tool | Task Given | Output Produced | My Changes & Decision |
+|---|------|---------|------------|-----------------|-----------------------|
+| 1 | 2026-12-03 | Antigravity | Build initial responsive CSS layout with header, navbar, main content (with file upload), footer, and plugin, plus an AI log file. | Initial `index.html`, `styles.css`, `app.js`, and `aiLog_md` (`lab1_antigravity.png`). | Evaluated initial layout; decided to compare with another UI before finalizing. |
+| 2 | 2026-12-03 | Claude | Generate an alternative responsive CSS layout (`index1.html`, `styles1.css`) for the same Blind-Screening ATS domain. | `index1.html`, `styles1.css`, `ai_log1.md` (`lab1_claude.png`). | Preferred Claude's UI over the initial Antigravity UI. |
+| 3 | 2026-12-03 | Antigravity | Overwrite `index.html` and `styles.css` with the preferred Claude files, remove all JavaScript, and record this workflow in the AI log. | Replaced `index.html` & `styles.css` with Claude's design, removed `app.js` and inline `<script>`, and updated `aiLog_md`. | Verified pure HTML + CSS layout with zero JS. |
+
+---
+
+## Layout Structure (Pure HTML + CSS)
+
+- **Header (`.site-header`):** Blind Desk branding, redaction bar motif, and `Identities sealed` status chip.
+- **Navigation Bar (`.site-nav`):** Sticky navigation with a CSS-only checkbox (`#nav-toggle`) mobile menu button below `48rem` (`768px`) and horizontal links on tablet/desktop.
+- **Main Content (`.main`):**
+  - **File Upload Option (`.intro` / `.upload`):** Job post selector, drag-and-drop / browse `<input type="file">` (`PDF`, `DOC`, `DOCX`), and submit action button.
+  - **Stage Pipeline (`#pipeline`):** 5-stage pipeline (`Received`, `Redacted`, `Scored`, `Shortlisted`, `Interview`) distinguishing sealed vs. open identity stages.
+  - **Application Queue (`#applications`):** Candidate table that collapses into stacked labeled cards on small screens using `data-label` attributes.
+- **Plugin (`.plugin`):** **Redaction preview (`Plugin v0.3`)** sidebar featuring a CSS-only checkbox toggle (`Audit officer view`) that reveals/hides sample PII fields (`Name`, `Photo`, `Age and gender`, `College`) vs. kept fields (`Skills`, `Experience`).
+- **Footer (`.site-footer`):** Sealing & audit policy statement, links (`Audit log`, `Scoring rubric`, `AI log`), and lab metadata.
+
+---
+
+## Known Limits (No-JS Scope)
+
+- Because JavaScript was intentionally excluded for now (`app.js` and inline `<script>` removed), selecting a file via the upload control does not dynamically display the chosen filename or highlight drag-over via JS, and form submission has no backend yet.
+- The mobile menu toggle and the plugin's `Audit officer view` switch continue to work purely via CSS (`:checked` sibling selectors).
+- Google Fonts (`Bricolage Grotesque`, `IBM Plex Sans`) fall back to system fonts when offline.
