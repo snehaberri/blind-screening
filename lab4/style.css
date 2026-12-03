@@ -199,6 +199,32 @@ h1, h2, h3, p {
   font-size: 0.85rem;
 }
 
+.geo-box {
+  padding: 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-alt);
+  display: grid;
+  gap: 0.65rem;
+}
+
+.geo-coords-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.6rem;
+}
+
+.geo-error {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+@media (min-width: 40rem) {
+  .geo-coords-grid {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+
 .form-actions {
   display: flex;
   flex-wrap: wrap;

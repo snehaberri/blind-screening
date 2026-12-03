@@ -118,6 +118,40 @@
             <textarea id="entry-notes" class="input" rows="3" placeholder="Skills observed, problem-solving notes, booth location context (avoid PII)..." required></textarea>
           </label>
 
+          <!-- Task 4: Geolocation Capture + Fallbacks + Watch Tracking -->
+          <div class="geo-box field-full">
+            <div class="panel-head">
+              <strong>Geolocation Capture</strong>
+              <span id="geo-accuracy-badge" class="badge badge-muted">Accuracy: —</span>
+            </div>
+
+            <div class="form-actions">
+              <button type="button" class="btn btn-sm btn-primary" id="capture-geo-btn">Get Current Location</button>
+              <button type="button" class="btn btn-sm" id="watch-geo-btn">Start Tracking</button>
+              <button type="button" class="btn btn-sm" id="pending-geo-btn">Mark Location Pending</button>
+            </div>
+
+            <p id="geo-status-msg" class="muted-text" role="status" aria-live="polite">
+              Click "Get Current Location" or enter coordinates manually if offline/denied.
+            </p>
+
+            <div class="geo-coords-grid">
+              <label class="field">
+                <span>Latitude</span>
+                <input type="number" id="entry-lat" class="input" step="0.000001" placeholder="e.g. 12.971599" />
+              </label>
+              <label class="field">
+                <span>Longitude</span>
+                <input type="number" id="entry-lng" class="input" step="0.000001" placeholder="e.g. 77.594566" />
+              </label>
+              <label class="field">
+                <span>Accuracy (m)</span>
+                <input type="number" id="entry-acc" class="input" step="0.1" min="0" placeholder="e.g. 12.5" readonly />
+              </label>
+            </div>
+            <input type="hidden" id="entry-loc-status" value="pending" />
+          </div>
+
           <div class="form-actions field-full">
             <button type="submit" class="btn btn-primary" id="save-entry-btn">Save Entry</button>
             <button type="button" class="btn btn-sm" id="clear-draft-btn">Discard Draft</button>

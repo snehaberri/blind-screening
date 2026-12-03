@@ -1,6 +1,6 @@
 /**
- * HR Field Companion (R = 211) — Tasks 1, 2 & 3:
- * App Shell, Service Worker, Local Storage Settings, and Session Storage Draft Autosave (K = 5s)
+ * HR Field Companion (R = 211) — Tasks 1–4:
+ * App Shell, Service Worker, Local Storage Settings, Session Storage Autosave (K = 5s), and Geolocation
  */
 (() => {
   const SETTINGS_KEY = "hr_field_settings_211";
@@ -8,6 +8,13 @@
   const SESSION_COUNT_KEY = "hr_field_session_count_211";
   const SESSION_FILTER_KEY = "hr_field_session_filter_211";
   const AUTOSAVE_INTERVAL_MS = 5000; // P6 (R = 211): K = 2 + (211 mod 4) = 5s
+
+  // High accuracy distinguishes campus booths/halls; 10s timeout avoids indoor hang; 60s maxAge speeds consecutive logs
+  const GEO_OPTIONS = {
+    enableHighAccuracy: true,
+    timeout: 10000,
+    maximumAge: 60000,
+  };
 
   const DEFAULT_SETTINGS = {
     recruiterName: "Field Screener",
@@ -41,6 +48,17 @@
   const entryCategory = document.getElementById("entry-category");
   const entryScore = document.getElementById("entry-score");
   const entryNotes = document.getElementById("entry-notes");
+  const entryLat = document.getElementById("entry-lat");
+  const entryLng = document.getElementById("entry-lng");
+  const entryAcc = document.getElementById("entry-acc");
+  const entryLocStatus = document.getElementById("entry-loc-status");
+
+  const captureGeoBtn = document.getElementById("capture-geo-btn");
+  const watchGeoBtn = document.getElementById("watch-geo-btn");
+  const pendingGeoBtn = document.getElementById("pending-geo-btn");
+  const geoAccuracyBadge = document.getElementById("geo-accuracy-badge");
+  const geoStatusMsg = document.getElementById("geo-status-msg");
+
   const clearDraftBtn = document.getElementById("clear-draft-btn");
   const sessionBadge = document.getElementById("session-badge");
   const sessionCountLabel = document.getElementById("session-count-label");
@@ -50,6 +68,7 @@
 
   let currentSettings = loadSettings();
   let deferredPrompt = null;
+  let watchId = null;
 
   /* ---------------- Task 2: Local Storage Settings ---------------- */
   function loadSettings() {
@@ -80,7 +99,6 @@
     if (settingUnit) settingUnit.value = currentSettings.scoreUnit;
     if (settingPalette) settingPalette.value = currentSettings.palette;
 
-    // Only apply default category if no draft category is currently restored
     if (entryCategory && !sessionStorage.getItem(DRAFT_KEY)) {
       entryCategory.value = currentSettings.defaultCategory;
     }
@@ -128,6 +146,10 @@
       category: entryCategory ? entryCategory.value : currentSettings.defaultCategory,
       score: entryScore ? entryScore.value : "",
       notes: entryNotes ? entryNotes.value : "",
+      lat: entryLat ? entryLat.value : "",
+      lng: entryLng ? entryLng.value : "",
+      acc: entryAcc ? entryAcc.value : "",
+      locStatus: entryLocStatus ? entryLocStatus.value : "pending",
       savedAt: new Date().toLocaleTimeString(),
     };
   }
@@ -135,20 +157,17 @@
   function saveDraftToSession(reason) {
     if (!entryForm) return;
     const draft = readDraftPayload();
-    const hasContent = Boolean(draft.score.trim() || draft.notes.trim());
+    const hasContent = Boolean(draft.score.trim() || draft.notes.trim() || draft.lat.trim() || draft.lng.trim());
     if (!hasContent) {
       sessionStorage.removeItem(DRAFT_KEY);
       if (sessionBadge) sessionBadge.textContent = "Session draft: empty (P6 = 5s)";
       return;
     }
     sessionStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
-    if (sessionBadge) {
-      sessionBadge.textContent = `Draft saved (${reason}) at ${draft.savedAt}`;
-    }
+    if (sessionBadge) sessionBadge.textContent = `Draft saved (${reason}) at ${draft.savedAt}`;
   }
 
   function restoreSessionState() {
-    // 1. Restore half-filled form draft
     try {
       const rawDraft = sessionStorage.getItem(DRAFT_KEY);
       if (rawDraft) {
@@ -156,6 +175,13 @@
         if (entryCategory && draft.category) entryCategory.value = draft.category;
         if (entryScore && draft.score !== undefined) entryScore.value = draft.score;
         if (entryNotes && draft.notes !== undefined) entryNotes.value = draft.notes;
+        if (entryLat && draft.lat !== undefined) entryLat.value = draft.lat;
+        if (entryLng && draft.lng !== undefined) entryLng.value = draft.lng;
+        if (entryAcc && draft.acc !== undefined) entryAcc.value = draft.acc;
+        if (entryLocStatus && draft.locStatus) entryLocStatus.value = draft.locStatus;
+        if (geoAccuracyBadge && draft.acc) {
+          geoAccuracyBadge.textContent = `Accuracy: ±${draft.acc} m`;
+        }
         if (sessionBadge) {
           sessionBadge.textContent = `Draft restored (saved ${draft.savedAt || "earlier"})`;
         }
@@ -164,26 +190,145 @@
       sessionStorage.removeItem(DRAFT_KEY);
     }
 
-    // 2. Restore tab-only entry count
     const count = Number(sessionStorage.getItem(SESSION_COUNT_KEY)) || 0;
-    if (sessionCountLabel) {
-      sessionCountLabel.textContent = `Entries added this tab: ${count}`;
-    }
+    if (sessionCountLabel) sessionCountLabel.textContent = `Entries added this tab: ${count}`;
 
-    // 3. Restore tab-only list filter
     const savedFilter = sessionStorage.getItem(SESSION_FILTER_KEY) || "ALL";
-    if (sessionFilterSelect) {
-      sessionFilterSelect.value = savedFilter;
-    }
+    if (sessionFilterSelect) sessionFilterSelect.value = savedFilter;
   }
 
   function incrementSessionCount() {
     const nextCount = (Number(sessionStorage.getItem(SESSION_COUNT_KEY)) || 0) + 1;
     sessionStorage.setItem(SESSION_COUNT_KEY, String(nextCount));
-    if (sessionCountLabel) {
-      sessionCountLabel.textContent = `Entries added this tab: ${nextCount}`;
+    if (sessionCountLabel) sessionCountLabel.textContent = `Entries added this tab: ${nextCount}`;
+  }
+
+  /* ---------------- Task 4: Geolocation (Promise + 3 Error Codes + Fallback + Watch) ---------------- */
+  function getCurrentPositionPromise(options) {
+    return new Promise((resolve, reject) => {
+      if (!("geolocation" in navigator)) {
+        reject({ code: 2, message: "Geolocation API is not supported by this browser." });
+        return;
+      }
+      navigator.geolocation.getCurrentPosition(resolve, reject, options);
+    });
+  }
+
+  function formatGeolocationError(err) {
+    switch (err && err.code) {
+      case 1: // PERMISSION_DENIED
+        return "Location permission denied (Code 1). Enable browser location access or enter coordinates manually / mark as Location Pending.";
+      case 2: // POSITION_UNAVAILABLE
+        return "Position unavailable (Code 2). GPS/network fix could not be determined (common indoors/offline). Enter coordinates manually or save as Location Pending.";
+      case 3: // TIMEOUT
+        return "Location request timed out after 10s (Code 3). Try again outdoors, enter coordinates manually, or mark Location Pending.";
+      default:
+        return err && err.message ? err.message : "Unable to determine location. Use manual coordinates or Location Pending.";
     }
   }
+
+  function applyCoordinatesToForm(coords, statusLabel) {
+    const lat = Number(coords.latitude.toFixed(6));
+    const lng = Number(coords.longitude.toFixed(6));
+    const acc = Math.round(coords.accuracy * 10) / 10;
+
+    if (entryLat) entryLat.value = String(lat);
+    if (entryLng) entryLng.value = String(lng);
+    if (entryAcc) entryAcc.value = String(acc);
+    if (entryLocStatus) entryLocStatus.value = statusLabel;
+    if (geoAccuracyBadge) geoAccuracyBadge.textContent = `Accuracy: ±${acc} m`;
+    if (geoStatusMsg) {
+      geoStatusMsg.classList.remove("geo-error");
+      geoStatusMsg.textContent = `Captured (${statusLabel}): ${lat}, ${lng} (±${acc} m accuracy).`;
+    }
+    saveDraftToSession("geolocation");
+  }
+
+  async function handleCaptureLocation() {
+    if (geoStatusMsg) {
+      geoStatusMsg.classList.remove("geo-error");
+      geoStatusMsg.textContent = "Acquiring GPS/network coordinates (timeout 10s)...";
+    }
+    try {
+      const position = await getCurrentPositionPromise(GEO_OPTIONS);
+      applyCoordinatesToForm(position.coords, "gps");
+    } catch (err) {
+      if (entryLocStatus && (!entryLat.value || !entryLng.value)) {
+        entryLocStatus.value = "location pending";
+      }
+      if (geoAccuracyBadge) geoAccuracyBadge.textContent = "Accuracy: fallback";
+      if (geoStatusMsg) {
+        geoStatusMsg.classList.add("geo-error");
+        geoStatusMsg.textContent = formatGeolocationError(err);
+      }
+    }
+  }
+
+  function toggleLocationWatch() {
+    if (!("geolocation" in navigator)) {
+      if (geoStatusMsg) {
+        geoStatusMsg.classList.add("geo-error");
+        geoStatusMsg.textContent = "Geolocation watchPosition is unavailable in this browser.";
+      }
+      return;
+    }
+
+    if (watchId !== null) {
+      navigator.geolocation.clearWatch(watchId);
+      watchId = null;
+      if (watchGeoBtn) watchGeoBtn.textContent = "Start Tracking";
+      if (geoStatusMsg) geoStatusMsg.textContent = "Continuous tracking stopped.";
+      return;
+    }
+
+    if (watchGeoBtn) watchGeoBtn.textContent = "Stop Tracking";
+    if (geoStatusMsg) {
+      geoStatusMsg.classList.remove("geo-error");
+      geoStatusMsg.textContent = "Live watchPosition tracking active...";
+    }
+    watchId = navigator.geolocation.watchPosition(
+      (position) => applyCoordinatesToForm(position.coords, "watch"),
+      (err) => {
+        if (geoStatusMsg) {
+          geoStatusMsg.classList.add("geo-error");
+          geoStatusMsg.textContent = formatGeolocationError(err);
+        }
+      },
+      GEO_OPTIONS
+    );
+  }
+
+  if (captureGeoBtn) {
+    captureGeoBtn.addEventListener("click", handleCaptureLocation);
+  }
+
+  if (watchGeoBtn) {
+    watchGeoBtn.addEventListener("click", toggleLocationWatch);
+  }
+
+  if (pendingGeoBtn) {
+    pendingGeoBtn.addEventListener("click", () => {
+      if (entryLat) entryLat.value = "";
+      if (entryLng) entryLng.value = "";
+      if (entryAcc) entryAcc.value = "";
+      if (entryLocStatus) entryLocStatus.value = "location pending";
+      if (geoAccuracyBadge) geoAccuracyBadge.textContent = "Accuracy: pending";
+      if (geoStatusMsg) {
+        geoStatusMsg.classList.remove("geo-error");
+        geoStatusMsg.textContent = "Entry marked as \"location pending\" — you can still save offline.";
+      }
+      saveDraftToSession("location pending");
+    });
+  }
+
+  [entryLat, entryLng].forEach((el) => {
+    if (!el) return;
+    el.addEventListener("input", () => {
+      const hasManual = Boolean(entryLat.value.trim() && entryLng.value.trim());
+      if (entryLocStatus) entryLocStatus.value = hasManual ? "manual" : "location pending";
+      if (geoAccuracyBadge) geoAccuracyBadge.textContent = hasManual ? "Accuracy: manual" : "Accuracy: —";
+    });
+  });
 
   if (entryForm) {
     ["input", "change"].forEach((evtName) => {
@@ -201,12 +346,26 @@
         if (entryStatus) entryStatus.textContent = "Enter a valid score (0–100) and bias-free notes.";
         return;
       }
+
+      const latVal = entryLat.value.trim();
+      const lngVal = entryLng.value.trim();
+      if ((latVal && !lngVal) || (!latVal && lngVal)) {
+        if (entryStatus) entryStatus.textContent = "Provide both latitude and longitude, or clear both for location pending.";
+        return;
+      }
+      if (latVal && (Number(latVal) < -90 || Number(latVal) > 90 || Number(lngVal) < -180 || Number(lngVal) > 180)) {
+        if (entryStatus) entryStatus.textContent = "Latitude must be -90..90 and longitude -180..180.";
+        return;
+      }
+
       incrementSessionCount();
       sessionStorage.removeItem(DRAFT_KEY);
       entryForm.reset();
       entryCategory.value = currentSettings.defaultCategory;
+      if (entryLocStatus) entryLocStatus.value = "location pending";
+      if (geoAccuracyBadge) geoAccuracyBadge.textContent = "Accuracy: —";
       if (sessionBadge) sessionBadge.textContent = "Draft cleared after save";
-      if (entryStatus) entryStatus.textContent = "Entry validated (IndexedDB persistence in Task 5).";
+      if (entryStatus) entryStatus.textContent = "Entry & location validated (IndexedDB persistence next in Task 5).";
     });
   }
 
@@ -215,6 +374,8 @@
       sessionStorage.removeItem(DRAFT_KEY);
       if (entryForm) entryForm.reset();
       if (entryCategory) entryCategory.value = currentSettings.defaultCategory;
+      if (entryLocStatus) entryLocStatus.value = "location pending";
+      if (geoAccuracyBadge) geoAccuracyBadge.textContent = "Accuracy: —";
       if (sessionBadge) sessionBadge.textContent = "Draft discarded";
     });
   }
