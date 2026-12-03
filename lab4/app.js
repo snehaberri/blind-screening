@@ -96,6 +96,8 @@
   const workerTimingBox = document.getElementById("worker-timing-box");
   const workerResultsBox = document.getElementById("worker-results-box");
 
+  const exportPngBtn = document.getElementById("export-png-btn");
+  const canvasSelectionBox = document.getElementById("canvas-selection-box");
   const canvas = document.getElementById("analysis-canvas");
 
   let currentSettings = loadSettings();
@@ -107,6 +109,10 @@
   let lastWorkerDurationMs = null;
   let lastMainDurationMs = null;
   let lastAnalysisResult = null;
+  let donutSlices = [];
+  let donutGeometry = { cx: 0, cy: 0, innerR: 0, outerR: 0 };
+  let hoveredCategory = null;
+  let selectedCategory = null;
 
   /* ---------------- Task 5: Custom Promise Wrapper around IndexedDB (hr_211 v2) ---------------- */
   function promisifyRequest(request) {
@@ -456,6 +462,213 @@
       alertDiv.textContent = `Worker Alert: ${analysis.alerts.join(" | ")}`;
       workerResultsBox.appendChild(alertDiv);
     }
+
+    drawDonutChart(analysis);
+  }
+
+  /* ---------------- Task 7: Canvas 2D P2 Donut Chart (DPR + Hit-Testing + PNG Export) ---------------- */
+  function drawDonutChart(analysis) {
+    if (!canvas) return;
+    const dpr = window.devicePixelRatio || 1;
+    const cssWidth = Math.max(300, canvas.clientWidth || 540);
+    const cssHeight = Math.round(cssWidth * (390 / 540));
+
+    canvas.width = Math.round(cssWidth * dpr);
+    canvas.height = Math.round(cssHeight * dpr);
+
+    const ctx = canvas.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, cssWidth, cssHeight);
+
+    ctx.fillStyle = "#f8fafc";
+    ctx.fillRect(0, 0, cssWidth, cssHeight);
+
+    const paletteObj = PALETTES[currentSettings.palette] || PALETTES.civic;
+
+    if (!analysis || !analysis.categories || analysis.categories.length === 0) {
+      donutSlices = [];
+      ctx.fillStyle = "#16202a";
+      ctx.font = "600 15px sans-serif";
+      ctx.fillText("No entries yet — save an entry or generate test data", 20, 42);
+      ctx.fillStyle = "#4b5a6b";
+      ctx.font = "13px sans-serif";
+      ctx.fillText(`Palette: ${paletteObj.label} • Cutoff: ${currentSettings.scoreThreshold} ${currentSettings.scoreUnit}`, 20, 68);
+      return;
+    }
+
+    // Header inside canvas
+    ctx.fillStyle = "#16202a";
+    ctx.font = "700 14px sans-serif";
+    ctx.fillText(`Hiring Track Breakdown & P1 Rolling Stats (W=${analysis.windowSize})`, 14, 24);
+
+    const cx = Math.round(cssWidth * 0.34);
+    const cy = Math.round(cssHeight * 0.54);
+    const outerR = Math.min(cx - 22, cssHeight - cy - 22, 118);
+    const innerR = Math.round(outerR * 0.56);
+    donutGeometry = { cx, cy, innerR, outerR };
+
+    const total = analysis.totalEntries || 1;
+    let angle = -Math.PI / 2;
+    donutSlices = [];
+
+    analysis.categories.forEach((catStat, idx) => {
+      const sliceAngle = (catStat.count / total) * Math.PI * 2;
+      const startAngle = angle;
+      const endAngle = angle + sliceAngle;
+      const midAngle = (startAngle + endAngle) / 2;
+      const color = paletteObj.colors[idx % paletteObj.colors.length];
+      const isFocused = catStat.category === hoveredCategory || catStat.category === selectedCategory;
+      const offset = isFocused ? 7 : 0;
+      const ox = Math.cos(midAngle) * offset;
+      const oy = Math.sin(midAngle) * offset;
+
+      ctx.beginPath();
+      ctx.arc(cx + ox, cy + oy, outerR, startAngle, endAngle);
+      ctx.arc(cx + ox, cy + oy, innerR, endAngle, startAngle, true);
+      ctx.closePath();
+      ctx.fillStyle = color;
+      ctx.fill();
+      ctx.lineWidth = isFocused ? 3 : 2;
+      ctx.strokeStyle = "#ffffff";
+      ctx.stroke();
+
+      // P1 highlight ring for categories below cutoff threshold
+      if (catStat.belowThreshold) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(cx + ox, cy + oy, outerR + 5, startAngle + 0.03, endAngle - 0.03);
+        ctx.lineWidth = 3.5;
+        ctx.strokeStyle = "#dc2626";
+        ctx.setLineDash([5, 3]);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Slice percentage label if slice is wide enough
+      if (sliceAngle > 0.32) {
+        const labelR = (outerR + innerR) / 2;
+        const lx = cx + ox + Math.cos(midAngle) * labelR;
+        const ly = cy + oy + Math.sin(midAngle) * labelR;
+        ctx.fillStyle = "#ffffff";
+        ctx.font = "700 11px sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(`${Math.round(catStat.sharePct)}%`, lx, ly);
+      }
+
+      donutSlices.push({
+        category: catStat.category,
+        startAngle,
+        endAngle,
+        color,
+        stats: catStat,
+      });
+
+      angle = endAngle;
+    });
+
+    // Center donut readout (P1 rolling summary)
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = "#16202a";
+    ctx.font = "700 18px sans-serif";
+    ctx.fillText(`${analysis.latestRollingAvg}`, cx, cy - 12);
+    ctx.fillStyle = "#4b5a6b";
+    ctx.font = "600 11px sans-serif";
+    ctx.fillText(`Rolling Avg (${currentSettings.scoreUnit})`, cx, cy + 7);
+    ctx.fillText(`Min ${analysis.lowestRollingAvg} / Max ${analysis.highestRollingAvg}`, cx, cy + 23);
+
+    // Right-hand Legend
+    ctx.textAlign = "left";
+    ctx.textBaseline = "top";
+    const legendX = Math.round(cssWidth * 0.64);
+    let legendY = 54;
+
+    donutSlices.forEach((slice) => {
+      const { stats, color } = slice;
+      ctx.fillStyle = color;
+      ctx.fillRect(legendX, legendY + 2, 12, 12);
+      if (stats.belowThreshold) {
+        ctx.strokeStyle = "#dc2626";
+        ctx.lineWidth = 2;
+        ctx.strokeRect(legendX - 1, legendY + 1, 14, 14);
+      }
+
+      ctx.fillStyle = "#16202a";
+      ctx.font = "700 12px sans-serif";
+      ctx.fillText(`${stats.category} (${stats.count})`, legendX + 18, legendY);
+
+      ctx.fillStyle = stats.belowThreshold ? "#b91c1c" : "#4b5a6b";
+      ctx.font = "11px sans-serif";
+      const flagText = stats.belowThreshold ? " [BELOW CUTOFF]" : " [OK]";
+      ctx.fillText(`Roll avg: ${stats.rollingAvg}${flagText}`, legendX + 18, legendY + 15);
+
+      legendY += 44;
+    });
+
+    // Legend footer note
+    ctx.fillStyle = "#b91c1c";
+    ctx.font = "600 11px sans-serif";
+    ctx.fillText(`Dashed red arc = P1 rolling avg < ${analysis.threshold}`, legendX, Math.min(cssHeight - 24, legendY + 8));
+  }
+
+  function hitTestDonut(clientX, clientY) {
+    if (!canvas || donutSlices.length === 0) return null;
+    const rect = canvas.getBoundingClientRect();
+    const x = clientX - rect.left;
+    const y = clientY - rect.top;
+    const dx = x - donutGeometry.cx;
+    const dy = y - donutGeometry.cy;
+    const dist = Math.hypot(dx, dy);
+
+    if (dist < donutGeometry.innerR || dist > donutGeometry.outerR + 10) {
+      return null;
+    }
+
+    let theta = Math.atan2(dy, dx);
+    if (theta < -Math.PI / 2) {
+      theta += Math.PI * 2;
+    }
+    return donutSlices.find((s) => theta >= s.startAngle && theta <= s.endAngle) || null;
+  }
+
+  function renderSliceSelectionDetails(slice) {
+    if (!canvasSelectionBox) return;
+    if (!slice) {
+      canvasSelectionBox.textContent = "Hover or click a donut slice to inspect matching entries and P1 rolling statistics.";
+      return;
+    }
+    const { stats } = slice;
+    const samples = (stats.sampleEntries || [])
+      .slice(-3)
+      .reverse()
+      .map((e) => `#${e.id.slice(-4)} (${e.rubricScore} ${currentSettings.scoreUnit})`)
+      .join(", ");
+
+    canvasSelectionBox.textContent =
+      `${stats.category}: ${stats.count} entries (${stats.sharePct}%) • Mean ${stats.meanScore} • P1 Rolling Avg (W=4): ${stats.rollingAvg} (Min ${stats.rollingMin} / Max ${stats.rollingMax}) • Recent: ${samples || "none"}`;
+  }
+
+  function exportCanvasAsPng() {
+    if (!canvas) return;
+    const filename = "hr-field-donut-211.png";
+    if (typeof canvas.toBlob === "function") {
+      canvas.toBlob((blob) => {
+        if (!blob) return;
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = filename;
+        link.click();
+        URL.revokeObjectURL(url);
+      }, "image/png");
+      return;
+    }
+    const dataUrl = canvas.toDataURL("image/png");
+    const link = document.createElement("a");
+    link.href = dataUrl;
+    link.download = filename;
+    link.click();
   }
 
   function runWorkerPromise(settings) {
@@ -647,6 +860,9 @@
         `Active: ${currentSettings.recruiterName} • Cutoff >= ${currentSettings.scoreThreshold} ${currentSettings.scoreUnit} • Palette: ${paletteObj.label} • Default track: ${currentSettings.defaultCategory}`;
     }
     drawPalettePreviewCanvas(paletteObj);
+    if (lastAnalysisResult) {
+      drawDonutChart(lastAnalysisResult);
+    }
   }
 
   function drawPalettePreviewCanvas(paletteObj) {
@@ -1020,6 +1236,42 @@
       if (runAnalysisBtn) runAnalysisBtn.disabled = false;
       setWorkerProgress(0, "Worker cancelled via terminate().");
     });
+  }
+
+  if (canvas) {
+    canvas.addEventListener("mousemove", (event) => {
+      const hit = hitTestDonut(event.clientX, event.clientY);
+      const nextCat = hit ? hit.category : null;
+      canvas.style.cursor = hit ? "pointer" : "default";
+      if (nextCat !== hoveredCategory) {
+        hoveredCategory = nextCat;
+        drawDonutChart(lastAnalysisResult);
+        if (!selectedCategory || hit) {
+          renderSliceSelectionDetails(hit);
+        }
+      }
+    });
+
+    canvas.addEventListener("mouseleave", () => {
+      hoveredCategory = null;
+      canvas.style.cursor = "default";
+      drawDonutChart(lastAnalysisResult);
+    });
+
+    canvas.addEventListener("click", (event) => {
+      const hit = hitTestDonut(event.clientX, event.clientY);
+      selectedCategory = hit ? hit.category : null;
+      drawDonutChart(lastAnalysisResult);
+      renderSliceSelectionDetails(hit);
+    });
+
+    window.addEventListener("resize", () => {
+      if (lastAnalysisResult) drawDonutChart(lastAnalysisResult);
+    });
+  }
+
+  if (exportPngBtn) {
+    exportPngBtn.addEventListener("click", exportCanvasAsPng);
   }
 
   /* ---------------- Task 1 & 2 Events ---------------- */

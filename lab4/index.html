@@ -267,14 +267,20 @@
 
       <section class="panel" aria-labelledby="visual-heading">
         <div class="panel-head">
-          <h2 id="visual-heading">Analytics &amp; Donut Visual</h2>
-          <span class="badge badge-muted">P1: Rolling (W=4) &bull; P2: Donut</span>
+          <h2 id="visual-heading">Analytics &amp; Donut Visual (Canvas P2)</h2>
+          <div class="form-actions">
+            <span class="badge badge-muted">P1: Rolling (W=4) &bull; P2: Donut</span>
+            <button type="button" class="btn btn-sm btn-primary" id="export-png-btn">Export PNG</button>
+          </div>
         </div>
         <div id="settings-preview-summary" class="info-box">
           Active settings loaded from Local Storage.
         </div>
         <div class="canvas-placeholder">
-          <canvas id="analysis-canvas" width="520" height="360" aria-label="HR category donut chart"></canvas>
+          <canvas id="analysis-canvas" width="540" height="390" aria-label="HR category donut chart"></canvas>
+        </div>
+        <div id="canvas-selection-box" class="info-box" aria-live="polite">
+          Hover or click a donut slice to inspect matching entries and P1 rolling statistics.
         </div>
       </section>
     </div>

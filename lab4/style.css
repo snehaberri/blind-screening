@@ -393,8 +393,9 @@ h1, h2, h3, p {
 
 canvas {
   display: block;
-  max-width: 100%;
+  width: 100%;
   height: auto;
+  aspect-ratio: 540 / 390;
 }
 
 /* Footer */
